@@ -1,5 +1,5 @@
-import { SEED } from './data.js';
-import { API_URL, REFRESH_SECONDS } from './config.js';
+import { SEED } from './data.js?v=202612140335';
+import { API_URL, REFRESH_SECONDS } from './config.js?v=202612140335';
 
 /* ------------------------------------------------------------------ state */
 const EVENT_DATE = '2026-12-14';
