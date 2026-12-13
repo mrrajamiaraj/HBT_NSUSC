@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700;800&family=Big+Shoulders+Display:wght@700;800;900&display=swap">
-<link rel="stylesheet" href="assets/css/site.css?v=202612140335">
+<link rel="stylesheet" href="assets/css/site.css?v=20261214034857">
 </head>
 <body>
 <a class="skip" href="#view">Skip to content</a>
@@ -30,8 +30,13 @@
       <a href="#/bracket" data-route="bracket">Bracket</a>
       <a href="#/teams" data-route="teams">Teams</a>
       <a href="#/rules" data-route="rules">Rules</a>
+      <span class="nav__ink" aria-hidden="true"></span>
     </nav>
     <div class="sync" id="sync" role="status" aria-live="polite"></div>
+    <button class="adminbtn" type="button" id="adminbtn">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="1"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+      <span id="adminlabel">Admin</span>
+    </button>
   </div>
 </header>
 
@@ -40,7 +45,7 @@
 <footer class="foot">
   <div class="foot__in">
     <p>Hustlers Badminton Tournament 2026, organised by the NSU Games and Sports Club. Monday 14 December 2026 at NSU Indoor Ground.</p>
-    <p class="foot__links"><a href="#/rules">Rules</a><a href="#/admin">Organiser login</a></p>
+    <p class="foot__links"><a href="#/rules">Rules</a><a href="#/admin">Organiser panel</a></p>
   </div>
 </footer>
 
@@ -52,7 +57,18 @@
   <a href="#/teams" data-route="teams"><span class="tabbar__ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="9" r="3"/><circle cx="16" cy="10" r="2.5"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5"/><path d="M14 15.5c.6-.3 1.3-.5 2-.5 2.5 0 4.5 1.6 4.5 4"/></svg></span>Teams</a>
 </nav>
 
+<div class="modal" id="modal" hidden>
+  <div class="modal__scrim" data-close></div>
+  <div class="modal__box" role="dialog" aria-modal="true" aria-labelledby="modaltitle">
+    <button class="modal__x" type="button" data-close aria-label="Close">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+    </button>
+    <div id="modalbody"></div>
+  </div>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
 <noscript><p class="noscript">This site needs JavaScript to show fixtures and results.</p></noscript>
-<script type="module" src="assets/js/app.js?v=202612140335"></script>
+<script type="module" src="assets/js/app.js?v=20261214034857"></script>
 </body>
 </html>
