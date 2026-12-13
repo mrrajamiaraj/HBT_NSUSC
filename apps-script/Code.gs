@@ -7,7 +7,11 @@
  *
  * @OnlyCurrentDoc
  */
-const ADMIN_PASSWORD = 'SET-YOUR-PASSWORD-HERE';
+// The admin password lives in Project Settings > Script Properties as ADMIN_PASSWORD,
+// so it never appears in this code or on GitHub.
+function adminPassword_() {
+  return PropertiesService.getScriptProperties().getProperty('ADMIN_PASSWORD') || '';
+}
 
 const MATCH_TAB = 'HBT Matches';
 const TEAM_TAB = 'HBT Teams';
@@ -77,7 +81,9 @@ function doGet() {
 function doPost(e) {
   let body;
   try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'Bad request' }); }
-  if (!body || body.password !== ADMIN_PASSWORD) {
+  const pw = adminPassword_();
+  if (!pw) return json_({ ok: false, error: 'The admin password is not set. Add ADMIN_PASSWORD in Apps Script > Project Settings > Script Properties.' });
+  if (!body || body.password !== pw) {
     Utilities.sleep(800);
     return json_({ ok: false, error: 'auth' });
   }

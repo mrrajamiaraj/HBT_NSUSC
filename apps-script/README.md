@@ -8,14 +8,16 @@ Phone numbers, NSU IDs, pictures and payment details in the form responses stay 
 
 1. Open the spreadsheet **Hustlers Badminton Tournament 2026 Registration (Responses)**.
 2. Go to **Extensions > Apps Script**.
-3. Delete everything in `Code.gs`, paste in the full `Code.gs` you were given (the copy with the admin password filled in), and press **Save**.
-   Never commit that copy to GitHub: the copy in this folder has a placeholder password on purpose.
-4. Click **Deploy > New deployment**. Choose the type **Web app**, then set:
+3. Delete everything in `Code.gs`, paste in `apps-script/Code.gs` from this repository, and press **Save**.
+4. Click **Project Settings** (the gear icon), scroll to **Script Properties**, click **Add script property**,
+   enter `ADMIN_PASSWORD` as the property and your organiser password as the value, then **Save script properties**.
+   Until this is set, the organiser panel refuses every change.
+5. Click **Deploy > New deployment**. Choose the type **Web app**, then set:
    - **Execute as:** Me
    - **Who has access:** Anyone
-5. Click **Deploy**, then **Authorize access** and allow it with your Google account.
-6. Copy the **Web app URL** (it ends in `/exec`).
-7. In this repository, open `assets/js/config.js` and paste the URL between the quotes of `API_URL`. Commit the change.
+6. Click **Deploy**, then **Authorize access** and allow it with your Google account.
+7. Copy the **Web app URL** (it ends in `/exec`).
+8. In this repository, open `assets/js/config.js` and paste the URL between the quotes of `API_URL`. Commit the change.
 
 The first time the site loads, the script creates the two tabs and fills them with the 78 matches and 40 teams.
 
@@ -32,5 +34,4 @@ The first time the site loads, the script creates the two tabs and fills them wi
 
 ## Changing the password
 
-Edit `ADMIN_PASSWORD` at the top of `Code.gs` in Apps Script, save, then **Deploy > Manage deployments > Edit > Version: New version > Deploy**.
-The web app URL stays the same.
+Change the `ADMIN_PASSWORD` value in **Project Settings > Script Properties**. It takes effect straight away, with no redeploy.
