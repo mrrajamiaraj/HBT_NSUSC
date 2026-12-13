@@ -1,5 +1,5 @@
-import { SEED } from './data.js?v=20261214034857';
-import { API_URL, REFRESH_SECONDS } from './config.js?v=20261214034857';
+import { SEED } from './data.js?v=20261214042418';
+import { API_URL, REFRESH_SECONDS } from './config.js?v=20261214042418';
 
 /* ================================================================ state */
 const EVENT_DATE = '2026-12-14';
@@ -15,14 +15,25 @@ const state = {
   connected: false, error: false, updated: null, lastPayload: '',
   seg: read('hbt.seg') || 'M',
   fixSeg: 'all', query: '', teamQuery: '',
-  admin: { pass: readSession('hbt.pass'), filter: 'next', q: '' },
+  admin: { token: readSession('hbt.tok'), legacyPass: null, filter: 'next', q: '' },
   pending: new Map(),
 };
 
+// The organiser panel refuses to run inside another site's frame.
+let FRAMED = false; try { FRAMED = window.top !== window.self; } catch { FRAMED = true; }
+const signedIn = () => !!(state.admin.token || state.admin.legacyPass);
+const creds = () => state.admin.token ? { token: state.admin.token } : { password: state.admin.legacyPass };
+function signOut(msg) {
+  if (state.admin.token && API_URL) post({ action: 'logout', token: state.admin.token }).catch(() => {});
+  state.admin.token = null; state.admin.legacyPass = null; writeSession('hbt.tok', null);
+  updateAdminBtn(); if (msg) toast(msg, msg !== 'Logged out');
+}
 function read(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function write(k, v) { try { localStorage.setItem(k, v); } catch { /* storage off */ } }
 function readSession(k) { try { return sessionStorage.getItem(k); } catch { return null; } }
 function writeSession(k, v) { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch { /* storage off */ } }
+
+writeSession('hbt.pass', null);
 
 /* ============================================================== helpers */
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -41,7 +52,6 @@ function parseScore(s) {
   return String(s).split(/[,;/]+/).map(x => x.trim().match(/^(\d+)\s*[-–:]\s*(\d+)$/)).filter(Boolean).map(x => [+x[1], +x[2]]);
 }
 const fmtScore = sets => sets.map(s => `${s[0]}-${s[1]}`).join(', ');
-const initials = n => String(n).replace(/^team\s+/i, '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 const ICON = {
   go: '<span class="go" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="9,5 16,12 9,19"/></svg></span>',
   trophy: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/><line x1="12" y1="14" x2="12" y2="18"/><path d="M8 21h8l-1-3H9z"/></svg>',
@@ -139,7 +149,9 @@ async function post(body) { const res = await fetch(API_URL, { method: 'POST', b
 function setSync() {
   const el = document.getElementById('sync'); if (!el) return;
   if (!API_URL) { el.className = 'sync'; el.innerHTML = ''; return; }
-  if (state.error) { el.className = 'sync'; el.innerHTML = '<span class="dot"></span>Reconnecting'; return; }
+  if (!navigator.onLine) { el.className = 'sync is-off'; el.innerHTML = '<span class="dot"></span>Offline, showing the last update'; return; }
+  if (state.error) { el.className = 'sync is-off'; el.innerHTML = '<span class="dot"></span>Reconnecting'; return; }
+  if (!state.connected) { el.className = 'sync'; el.innerHTML = '<span class="dot"></span>Connecting'; return; }
   if (state.connected) {
     const t = state.updated.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Dhaka' });
     el.className = 'sync is-live'; el.innerHTML = `<span class="dot"></span>Live, updated ${esc(t)}`;
@@ -159,7 +171,7 @@ function segButtons(cur, withAll, attr = 'seg') {
   const opts = withAll ? [['all', 'All'], ['M', 'Male'], ['W', 'Female']] : [['M', 'Male doubles'], ['W', 'Female doubles']];
   return `<div class="seg" role="group" aria-label="Segment"><span class="seg__thumb" aria-hidden="true"></span>${opts.map(([k, l]) => `<button type="button" data-${attr}="${k}" aria-pressed="${cur === k}">${l}</button>`).join('')}</div>`;
 }
-const head = (title, lede, tools = '') => `<div class="page__head"><div><h1 class="h1"><span>${title}</span></h1>${lede ? `<p class="lede rv" style="--i:1">${lede}</p>` : ''}</div>${tools ? `<div class="tools rv" style="--i:2">${tools}</div>` : ''}</div>`;
+const head = (title, lede, tools = '') => `<div class="page__head"><div><h1 class="h1"><span>${title}</span></h1>${lede ? `<p class="lede">${lede}</p>` : ''}</div>${tools ? `<div class="tools">${tools}</div>` : ''}</div>`;
 
 function row(m, i = 0) {
   const st = status(m);
@@ -171,7 +183,7 @@ function row(m, i = 0) {
     : st === 'done' ? `<span class="row__score">${esc(score || 'Finished')}</span>`
     : `<span class="row__code">${m.bo3 ? 'Best of 3' : 'One set to 21'}</span>`;
   const c = clock(m.start);
-  return `<button type="button" class="row hit rvx ${st === 'live' ? 'is-live' : ''} ${m.seg === 'W' ? 'is-w' : ''}" style="--i:${i}" data-match="${esc(m.id)}" aria-label="${esc(code(m))}: ${esc(A.name)} versus ${esc(B.name)}, ${hm(m.start)}, court ${m.court}">
+  return `<button type="button" class="row hit ${st === 'live' ? 'is-live' : ''} ${m.seg === 'W' ? 'is-w' : ''}" data-match="${esc(m.id)}">
     <span class="row__time">${c.t}<small>${c.ap} <span class="mob">C${m.court}</span></small></span>
     <span class="row__court">Court ${m.court}</span>
     <span class="row__teams">${nm(A)}<span class="v">v</span>${nm(B)}</span>
@@ -190,55 +202,46 @@ function dayState() {
 
 function home() {
   return `
-  <section class="hero" id="hero">
-    <div class="hero__par"><img class="hero__img" src="assets/img/hero.jpg" alt="" width="1600" height="992"></div>
-    <canvas id="sparks" aria-hidden="true"></canvas>
+  <section class="hero ${state.introDone ? 'hero--still is-in' : ''}" id="hero">
+    <div class="hero__par"><picture><source type="image/webp" srcset="assets/img/hero-640.webp 640w, assets/img/hero-1024.webp 1024w, assets/img/hero-1600.webp 1600w" sizes="100vw"><img class="hero__img" src="assets/img/hero.jpg" alt="" width="1600" height="992" fetchpriority="high" decoding="async"></picture></div>
     <div class="wrap hero__in">
       <h1 class="hero__title"><span class="ln"><span>Hustlers</span></span><span class="ln"><span>badminton</span></span><span class="ln"><span>2026</span></span></h1>
-      <p class="hero__meta">Monday 14 December at NSU Indoor Ground. Forty doubles teams, three courts and one long day, from the first serve at 10:00 AM to both finals tonight.</p>
+      <p class="hero__meta">Monday 14 December at NSU Indoor Ground. Forty doubles teams on three courts, from the first serve at 10:00 AM to both finals at 7:50 PM.</p>
       <div class="hero__row"><div class="count" id="count"></div>
-        <a class="cta" href="#/fixtures">See the fixtures</a><a class="cta cta--ghost" href="#/bracket">Open the bracket</a></div>
+        <a class="cta" href="#/fixtures">Find your match</a><a class="hero__link" href="#/bracket">Open the bracket</a></div>
     </div>
   </section>
-  <div data-part="ticker">${tickerPart()}</div>
+  <div data-part="results">${resultsPart()}</div>
   <div class="wrap page">
-    <section class="stats" aria-label="Tournament in numbers">
-      ${[[40, 'Teams', ICON.teams], [80, 'Players', ICON.shuttle], [78, 'Matches', ICON.clock], [3, 'Courts', ICON.court]].map(([n, l, ic], i) =>
-        `<div class="stat rv" style="--i:${i}"><span class="stat__ico" aria-hidden="true">${ic}</span><div class="stat__n" data-to="${n}">${n}</div><div class="stat__l">${l}</div><span class="stat__bar" style="--i:${i}"></span></div>`).join('')}
-    </section>
-    <section class="section" aria-labelledby="oc">
-      <div class="page__head"><h2 class="h2 rv" id="oc">On court</h2><p class="note rv" style="--i:1">Tap a court for the match details. ${state.connected ? 'Organisers update each court as matches start and end.' : 'Shown from the official schedule.'}</p></div>
+    <section aria-labelledby="oc">
+      <div class="page__head"><h2 class="h2" id="oc">On court</h2><p class="note" data-part="courtnote">${courtNote()}</p></div>
       <div class="courts" data-part="courts">${courtsPart()}</div>
     </section>
     <section class="section" aria-labelledby="un">
-      <h2 class="h2 rv" id="un">Coming up</h2>
+      <h2 class="h2" id="un">Coming up next</h2>
       <div class="list" data-part="next">${nextPart()}</div>
-      <p class="note rv" style="margin-top:14px"><a href="#/fixtures">See every match of the day</a></p>
+      <p class="more"><a href="#/fixtures">All 78 matches in order</a></p>
     </section>
     <section class="section" aria-labelledby="dy">
-      <h2 class="h2 rv" id="dy">The day at a glance</h2>
+      <h2 class="h2" id="dy">The day at a glance</h2>
       <div data-part="ruler">${rulerPart()}</div>
       <p class="note">Report at least 30 minutes before your scheduled match.</p>
     </section>
   </div>`;
 }
+const courtNote = () => state.connected ? 'Organisers update each court as matches start and end. Tap a court for details.' : 'Shown from the official schedule. Tap a court for details.';
 
-function tickerPart() {
-  const done = MATCHES.filter(m => status(m) === 'done' && winnerOf(m.id)).sort((x, y) => y.start - x.start).slice(0, 14);
+function resultsPart() {
+  const done = MATCHES.filter(m => status(m) === 'done' && winnerOf(m.id)).sort((x, y) => y.start - x.start || y.court - x.court).slice(0, 12);
   const live = MATCHES.filter(m => status(m) === 'live');
-  let items;
-  if (done.length || live.length) {
-    items = [
-      ...live.map(m => { const [A, B] = sides(m); return `<span class="ticker__item"><span class="chip chip--live">Live</span>${esc(code(m))} <b>${esc(A || '')}</b> v <b>${esc(B || '')}</b> <span class="sc">${esc(r(m.id).score || '')}</span></span>`; }),
-      ...done.map(m => { const w = winnerOf(m.id); const [A, B] = sides(m); const l = norm(w) === norm(A) ? B : A;
-        return `<span class="ticker__item">${esc(code(m))} <b class="w">${esc(w)}</b> beat <b>${esc(l || '')}</b> <span class="sc">${esc(r(m.id).score || '')}</span></span>`; }),
-    ];
-  } else {
-    items = [[600, 'First serve, men’s groups on all three courts'], [840, 'Court 3 becomes the women’s court'], [960, 'Men’s Round of 16 begins'], [1080, 'Semi-finals, best of 3'], [1190, 'Both finals'], [1245, 'Awards ceremony']]
-      .map(([t, s]) => `<span class="ticker__item"><span class="sc">${hm(t)}</span> ${esc(s)}</span>`);
-  }
-  const lab = done.length || live.length ? 'Results' : 'Today';
-  return `<div class="ticker" aria-label="${lab}"><span class="ticker__lab">${lab}</span><div class="ticker__track" style="padding-left:110px">${items.join('')}${items.join('')}</div></div>`;
+  if (!done.length && !live.length) return `<div class="results" aria-label="Latest results"><div class="results__in"><span class="results__lab">Latest results</span><span class="res res--empty"><span class="res__top">No results yet</span><span>Finished matches appear here as soon as organisers enter them.</span></span></div></div>`;
+  const item = (m, isLive) => {
+    const [A, B] = sides(m); const w = winnerOf(m.id); const sc = esc(r(m.id).score || '');
+    const body = isLive ? `<b>${esc(A || '')}</b> v <b>${esc(B || '')}</b><span class="sc">${sc}</span>`
+      : `<b class="w">${esc(w)}</b> beat <b>${esc(norm(w) === norm(A) ? B : A)}</b><span class="sc">${sc}</span>`;
+    return `<button type="button" class="res" data-match="${esc(m.id)}"><span class="res__top">${isLive ? '<span class="chip chip--live">Live</span>' : ''}${esc(code(m))}, court ${m.court}</span><span>${body}</span></button>`;
+  };
+  return `<div class="results" aria-label="Latest results"><div class="results__in"><span class="results__lab">${live.length ? 'Live and latest' : 'Latest results'}</span>${live.map(m => item(m, true)).join('')}${done.map(m => item(m, false)).join('')}</div></div>`;
 }
 
 function courtMatch(c) {
@@ -268,12 +271,7 @@ function courtsPart() {
     const last = sets[sets.length - 1];
     const stTxt = st === 'live' ? '<span class="pulse"></span>Live now' : st === 'now' ? `Scheduled now, ${hm(m.start)}` : st === 'next' ? `Next at ${hm(m.start)}` : 'Finished for the day';
     const side = (s, k) => `<div class="court__side ${k ? 'court__side--b' : ''} ${w && !s.tbd && norm(w) === norm(s.name) ? 'is-win' : ''}">${tnS(s)}${last && (st === 'live' || st === 'done') ? `<span class="pts">${last[k]}</span>` : ''}</div>`;
-    const moving = st === 'live' || st === 'now';
-    const rally = `<svg class="rally" viewBox="0 0 134 61" preserveAspectRatio="none" aria-hidden="true">
-      <circle class="player" cx="24" cy="18" r="2.4"/><circle class="player" cx="30" cy="44" r="2.4" style="animation-delay:.3s"/>
-      <circle class="player player--b" cx="106" cy="20" r="2.4" style="animation-delay:.15s"/><circle class="player player--b" cx="100" cy="42" r="2.4" style="animation-delay:.45s"/>
-      ${moving && !REDUCED ? `<circle r="1.5" fill="#fff"><animateMotion dur="2.4s" repeatCount="indefinite" path="M30,42 Q67,-6 104,20 Q67,8 26,18 Q67,-2 100,42 Q67,10 30,42" /></circle>` : ''}</svg>`;
-    return `<article class="court rvp ${st === 'done' ? 'court--idle' : ''} ${st === 'live' ? 'court--live' : ''} ${st === 'now' ? 'court--now' : ''}" style="--i:${i}">
+    return `<article class="court ${st === 'done' ? 'court--idle' : ''} ${st === 'live' ? 'court--live' : ''} ${st === 'now' ? 'court--now' : ''}">
       <div class="court__label"><span class="court__no">Court <b>${c}</b></span><span class="court__state">${stTxt}</span></div>
       <div class="court__floor">
         <svg class="lines" viewBox="0 0 134 61" preserveAspectRatio="none" aria-hidden="true">
@@ -286,7 +284,7 @@ function courtsPart() {
           </g>
           <line x1="67" y1="0" x2="67" y2="61" stroke="#fb923c" stroke-width="1.4" stroke-dasharray="1.2 1.2" vector-effect="non-scaling-stroke"/>
         </svg>
-        ${rally}${side(A, 0)}${side(B, 1)}
+        ${side(A, 0)}${side(B, 1)}
         <button class="court__open" type="button" data-match="${esc(m.id)}" aria-label="Court ${c}: ${esc(code(m))}, ${esc(A.name)} versus ${esc(B.name)}. Open match details"></button>
       </div>
       <div class="court__meta"><span>${esc(code(m))}, ${esc(label(m))}</span><span>${m.bo3 ? 'Best of 3' : 'One set to 21'}</span></div>
@@ -296,7 +294,8 @@ function courtsPart() {
 
 function nextPart() {
   const { now, before, after } = dayState();
-  const all = [...MATCHES].sort((x, y) => x.start - y.start || x.court - y.court);
+  const onCourt = new Set([1, 2, 3].map(c => courtMatch(c).m.id));
+  const all = [...MATCHES].sort((x, y) => x.start - y.start || x.court - y.court).filter(m => !onCourt.has(m.id));
   let list;
   if (state.connected) { const open = all.filter(m => status(m) !== 'done'); list = open.length ? open.slice(0, 6) : all.slice(-6); }
   else if (before) list = all.slice(0, 6);
@@ -313,7 +312,8 @@ function rulerPart() {
   const hours = [];
   for (let h = 10; h <= 21; h++) hours.push(`<span class="ruler__hour" style="left:${pos(h * 60)}%">${((h + 11) % 12) + 1}${h < 12 ? 'am' : 'pm'}</span><span class="ruler__tick" style="left:${pos(h * 60)}%"></span>`);
   const nowMin = after ? 1260 : before ? 600 : now.min;
-  const marks = keys.map(([t, b, w], i) => `<div class="ruler__mark ${w ? 'is-w' : ''} ${i % 2 ? 'lo' : ''} ${t < nowMin && !before ? 'past' : ''}" style="left:${pos(t)}%"><b>${hm(t)}</b><span>${esc(b)}</span></div>`).join('');
+  const nextKey = after ? -1 : keys.findIndex(([t]) => t >= (before ? 0 : nowMin));
+  const marks = keys.map(([t, b, w], i) => `<div class="ruler__mark ${w ? 'is-w' : ''} ${i % 2 ? 'lo' : ''} ${t < nowMin && !before ? 'past' : ''} ${i === nextKey ? 'next' : ''}" style="left:${pos(t)}%"><b>${hm(t)}</b><span>${esc(b)}</span></div>`).join('');
   const needle = today && !before && !after ? `<div class="ruler__fill" style="width:${pos(now.min)}%"></div><div class="ruler__now" style="left:${pos(now.min)}%"><span>Now ${hm(now.min)}</span></div>` : after ? '<div class="ruler__fill" style="width:100%"></div>' : '';
   return `<div class="ruler"><div class="ruler__track">${hours.join('')}${needle}${marks}</div></div>`;
 }
@@ -329,12 +329,12 @@ function fixtures() {
   const body = sessions.map(([id, name, a, b, note]) => {
     const ms = list.filter(m => m.start >= a && m.start < b);
     if (!ms.length) return '';
-    return `<section class="session" id="s-${id}"><div class="session__head rv"><h2 class="h2">${name}</h2><span class="session__count">${ms.length}</span><p class="note">${hm(a)} to ${hm(Math.min(b, LAST_END))}. ${esc(note)}</p></div><div class="list">${ms.map(m => row(m, n++)).join('')}</div></section>`;
+    return `<section class="session" id="s-${id}"><div class="session__head"><h2 class="h2">${name}</h2><span class="session__count">${ms.length}</span><p class="note">${hm(a)} to ${hm(Math.min(b, LAST_END))}. ${esc(note)}</p></div><div class="list">${ms.map(m => row(m, n++)).join('')}</div></section>`;
   }).join('');
   const jump = `<nav class="jump" aria-label="Jump to session">${sessions.map(([id, name]) => `<a href="#s-${id}" data-jump="s-${id}">${name}</a>`).join('')}</nav>`;
   return `<div class="wrap page">
     ${head('Fixtures', 'Every match of the day in order. Tap a match for teams, players and scores. One-set matches are planned at 20 minutes each, including the changeover.',
-      `${segButtons(state.fixSeg, true, 'fixseg')}<label class="vh" for="fq">Find a team</label><input id="fq" class="search" type="search" placeholder="Find a team" value="${esc(state.query)}" autocomplete="off">`)}
+      `${segButtons(state.fixSeg, true, 'fixseg')}<label class="vh" for="fq">Find a team</label><input id="fq" class="search" type="search" enterkeyhint="search" placeholder="Find a team" value="${esc(state.query)}" autocomplete="off">`)}
     ${jump}
     ${body || `<p class="empty">No matches for “${esc(state.query)}”. Check the spelling, or clear the search to see every match.</p>`}
   </div>`;
@@ -355,11 +355,11 @@ function groups() {
       const s2 = status(m);
       return `<button type="button" class="mini__row hit" data-match="${esc(m.id)}"><span class="mini__t">${hm(m.start).replace(' ', ' ')}</span><span>${nm(m.a)} v ${nm(m.b)}</span><span>${s2 === 'live' ? '<span class="chip chip--live">Live</span>' : esc(r(m.id).score || `C${m.court}`)}</span></button>`;
     }).join('');
-    return `<section class="group rvp" style="--i:${gi}"><div class="group__head"><div class="plate ${seg === 'W' ? 'plate--w' : ''}"><span>${g}</span></div><h2 class="h3">Group ${g}</h2><span class="group__prog">${st.played} of ${st.total}<br>played</span></div>
+    return `<section class="group"><div class="group__head"><div class="plate ${seg === 'W' ? 'plate--w' : ''}"><span>${g}</span></div><h2 class="h3">Group ${g}</h2><span class="group__prog">${st.played} of ${st.total}<br>played</span></div>
       <div class="stand"><div class="stand__row head"><span>Team</span><span title="Played">P</span><span title="Won">W</span><span title="Lost">L</span><span title="Points">Pts</span></div>${rows}</div>
       <div class="mini">${mini}</div></section>`;
   }).join('');
-  return `<div class="wrap page">
+  return `<div class="wrap wrap--wide page">
     ${head('Groups', `${seg === 'M' ? 'Eight groups of four. The top two in each group reach the Round of 16.' : 'Two groups of four. The top two in each group reach the semi-finals.'} A win is worth 2 points, and teams level on points are split by their head-to-head result. Tap a team or match for details.`, segButtons(seg, false))}
     <div class="groups ${seg === 'M' ? 'groups--m' : 'groups--w'}">${cards}</div>
   </div>`;
@@ -392,11 +392,11 @@ function bracket() {
       champ = w ? `<div class="champ">${ICON.trophy}<span class="champ__k">${seg === 'M' ? 'Male' : 'Female'} doubles champions</span>${tn(w)}</div>`
         : `<div class="champ champ--wait">${ICON.trophy}<span class="champ__k">Champions crowned after the final</span></div>`;
     }
-    return `<section class="round rv" style="--i:${ri}"><h2 class="round__name">${name}</h2><p class="round__time">From ${hm(t0)}${ms[0].bo3 ? ', best of 3' : ', one set to 21'}</p>
+    return `<section class="round"><h2 class="round__name">${name}</h2><p class="round__time">From ${hm(t0)}${ms[0].bo3 ? ', best of 3' : ', one set to 21'}</p>
       <div class="round__col">${ms.map(node).join('')}${champ}</div></section>`;
   }).join('');
   return `<div class="wrap page">
-    ${head('Bracket', `${seg === 'M' ? 'Group winners meet runners-up from the paired group: A with H, B with G, C with F, D with E.' : 'Each group winner meets the other group’s runner-up.'} Names fill in as groups and matches finish. Point at a team to trace its path.`, segButtons(seg, false))}
+    ${head('Bracket', `${seg === 'M' ? 'Group winners meet runners-up from the paired group: A with H, B with G, C with F, D with E.' : 'Each group winner meets the other group’s runner-up.'} Names fill in as groups and matches finish. On a computer, point at a team to trace its route.`, segButtons(seg, false))}
     <div class="bracket"><div class="bracket__grid" id="bgrid"><svg class="bracket__wires" id="wires" aria-hidden="true"></svg>${cols}</div></div>
   </div>`;
 }
@@ -428,20 +428,22 @@ function teamsPage() {
   const seg = state.seg, q = norm(state.teamQuery);
   const gs = seg === 'M' ? 'ABCDEFGH'.split('') : ['A', 'B'];
   const firstOf = name => MATCHES.filter(m => m.stage === 'group' && (m.a === name || m.b === name)).sort((x, y) => x.start - y.start)[0];
-  const items = gs.flatMap(g => state.teams.filter(t => t.seg === seg && t.group === g))
-    .filter(t => !q || norm(t.name).includes(q) || norm(t.p1).includes(q) || norm(t.p2).includes(q))
-    .map((t, i) => {
+  const match = t => !q || norm(t.name).includes(q) || norm(t.p1).includes(q) || norm(t.p2).includes(q);
+  const blocks = gs.map(g => {
+    const ts = state.teams.filter(t => t.seg === seg && t.group === g && match(t));
+    if (!ts.length) return '';
+    const rows = ts.map(t => {
       const f = firstOf(t.name);
-      return `<button type="button" class="team hit rvp" style="--i:${Math.min(i, 12)}" data-team="${esc(t.name)}">
-        <span class="mono ${seg === 'W' ? 'mono--w' : ''}"><span>${esc(initials(t.name))}</span></span>
-        <span><span class="team__top">${tn(t.name)}${chipFor(t.desig)}</span>
-        <span class="team__players" style="display:block">${t.p1 ? `${esc(t.p1)} and ${esc(t.p2)}` : 'Players to be confirmed'}</span>
-        <span class="team__meta" style="display:block">Group ${t.group}. First match ${f ? `${hm(f.start)} on court ${f.court}` : ''}</span></span></button>`;
+      return `<button type="button" class="trow hit" data-team="${esc(t.name)}">
+        <span>${tn(t.name)}<span class="trow__players ${t.p1 ? '' : 'tbd'}">${t.p1 ? `${esc(t.p1)} and ${esc(t.p2)}` : 'Players to be confirmed'}</span></span>
+        <span class="trow__side">${chipFor(t.desig)}${f ? `<span><b>${hm(f.start)}</b>first match, court ${f.court}</span>` : ''}</span></button>`;
     }).join('');
+    return `<section class="tgroup"><div class="tgroup__head"><div class="plate ${seg === 'W' ? 'plate--w' : ''}"><span>${g}</span></div><h2 class="h3">Group ${g}</h2></div>${rows}</section>`;
+  }).join('');
   return `<div class="wrap page">
-    ${head('Teams', `${seg === 'M' ? '32 male doubles teams' : '8 female doubles teams'}, listed by group. GM is a general member team, PM a probationary member team. Tap a team for its matches.`,
-      `${segButtons(seg, false)}<label class="vh" for="tq">Find a team or player</label><input id="tq" class="search" type="search" placeholder="Find a team or player" value="${esc(state.teamQuery)}" autocomplete="off">`)}
-    <div class="teams">${items || `<p class="empty">No team or player matches “${esc(state.teamQuery)}”.</p>`}</div>
+    ${head('Teams', `${seg === 'M' ? '32 male doubles teams' : '8 female doubles teams'} in draw order. GM marks a general member team, PM a probationary member team. Tap a team for its matches.`,
+      `${segButtons(seg, false)}<label class="vh" for="tq">Find a team or player</label><input id="tq" class="search" type="search" enterkeyhint="search" placeholder="Find a team or player" value="${esc(state.teamQuery)}" autocomplete="off">`)}
+    <div class="tgroups">${blocks || `<p class="empty">No team or player matches \u201c${esc(state.teamQuery)}\u201d. Check the spelling, or clear the search.</p>`}</div>
   </div>`;
 }
 
@@ -452,7 +454,7 @@ function rulesPage(sub) {
   const match = R.match.map((x, i) => `<li data-n="${String(i + 1).padStart(2, '0')}"><div>${esc(x.text)}${x.sub ? `<ul><li>${esc(x.sub)}</li></ul>` : ''}</div></li>`).join('');
   const ord = arr => arr.map((x, i) => `<li data-n="${i + 1}"><div>${esc(x)}</div></li>`).join('');
   const open = id => (!sub || sub === id) ? 'open' : '';
-  const sec = (id, title, count, body, i) => `<details id="${id}" ${open(id)} class="rv" style="--i:${i}"><summary><span class="acc__ico" aria-hidden="true"></span>${title}<small>${count}</small></summary><div class="acc__body">${body}</div></details>`;
+  const sec = (id, title, count, body, i) => `<details id="${id}" ${open(id)} ><summary><span class="acc__ico" aria-hidden="true"></span>${title}<small>${count}</small></summary><div class="acc__body">${body}</div></details>`;
   return `<div class="wrap page">
     ${head('Rules', 'The official rules of the Hustlers Badminton Tournament 2026, word for word. Open a section to read it.')}
     <div class="rules">
@@ -501,7 +503,7 @@ function matchModal(id) {
   const stTxt = st === 'live' ? '<span class="chip chip--live">Live</span>' : st === 'done' ? '<span class="chip chip--done">Finished</span>' : '<span class="chip chip--sub">Scheduled</span>';
   openModal(`<p class="mk">${esc(label(m))}</p><h2 class="mh" id="modaltitle">${esc(code(m))}</h2>${stTxt}
     <div class="vs">${side(A)}<span class="vs__mid">v</span>${side(B)}</div>
-    ${sets.length ? `<div class="sets">${sets.map((s, i) => `<span class="set" style="--i:${i}">${s[0]}–${s[1]}</span>`).join('')}</div>` : ''}
+    ${sets.length ? `<div class="sets">${sets.map((s, i) => `<span class="set">${s[0]}–${s[1]}</span>`).join('')}</div>` : ''}
     ${w ? `<p style="margin:8px 0 0"><b style="color:var(--shuttle)">${esc(w)}</b> won this match.</p>` : ''}
     <div class="facts"><div><b>${hm(m.start)}</b><span>Start time</span></div><div><b>Court ${m.court}</b><span>${m.seg === 'W' && m.court === 3 ? 'Women’s court' : 'NSU Indoor Ground'}</span></div><div><b>${m.bo3 ? 'Best of 3' : 'One set'}</b><span>${m.bo3 ? 'Sets to 21' : 'To 21 points'}</span></div></div>
     ${nx ? `<p class="note" style="margin-top:14px">The winner goes to <button type="button" data-match="${esc(nx.id)}" style="display:inline;padding:0;background:none;border:0;color:var(--shuttle);font-weight:700;cursor:pointer">${esc(code(nx))}</button> at ${hm(nx.start)}.</p>` : ''}
@@ -518,16 +520,17 @@ function teamModal(name) {
     const res = w ? (norm(w) === norm(t.name) ? `<b class="w">Won ${esc(r(m.id).score)}</b>` : `<b>Lost ${esc(r(m.id).score)}</b>`) : status(m) === 'live' ? '<span class="chip chip--live">Live</span>' : `Court ${m.court}`;
     return `<button type="button" data-match="${esc(m.id)}"><span>${hm(m.start)}</span><span>v <b>${esc(opp || 'to be decided')}</b><br>${esc(code(m))}, ${esc(label(m))}</span><span>${res}</span></button>`;
   }).join('');
-  openModal(`<div style="display:flex;gap:14px;align-items:center;margin-right:40px"><span class="mono ${t.seg === 'W' ? 'mono--w' : ''}"><span>${esc(initials(t.name))}</span></span>
+  openModal(`<div style="display:flex;gap:14px;align-items:center;margin-right:40px"><div class="plate ${t.seg === 'W' ? 'plate--w' : ''}"><span>${t.group}</span></div>
       <div><p class="mk" style="margin:0">${t.seg === 'W' ? 'Female' : 'Male'} doubles, group ${t.group}</p><h2 class="mh" id="modaltitle" style="margin:2px 0 0">${esc(t.name)}</h2></div></div>
     <p style="margin:14px 0 0;color:var(--soft)">${t.p1 ? `${esc(t.p1)} and ${esc(t.p2)}` : 'Players to be confirmed'} ${chipFor(t.desig)}</p>
     <div class="facts"><div><b>${st.played ? pos + 1 : '–'}</b><span>Group position</span></div><div><b>${me ? me.pts : 0}</b><span>Points</span></div><div><b>${me ? `${me.w}–${me.l}` : '0–0'}</b><span>Won and lost</span></div></div>
     <div class="mlist">${lst}</div>`);
 }
 function loginModal() {
+  if (FRAMED) { openModal('<h2 class="mh" id="modaltitle">Admin login</h2><p>Open this site directly to sign in. The organiser panel does not work inside another page.</p>'); return; }
   if (!API_URL) { openModal('<h2 class="mh" id="modaltitle">Organiser login</h2><p>Score updates need the Google Sheet connection, which isn’t set up yet.</p>'); return; }
   openModal(`<p class="mk">Organisers only</p><h2 class="mh" id="modaltitle">Admin login</h2>
-    <form id="login"><div class="field"><label for="pw">Password</label><input class="input" id="pw" type="password" autocomplete="current-password" required autofocus></div>
+    <form id="login"><div class="field"><label for="pw">Password</label><input class="input" id="pw" type="password" autocomplete="current-password" maxlength="200" required autofocus></div>
     <div style="margin-top:16px;display:flex;gap:10px"><button class="btn" type="submit">Log in</button><button class="btn btn--ghost" type="button" data-close>Cancel</button></div>
     <p class="msg" id="loginmsg" role="alert"></p></form>`);
 }
@@ -570,9 +573,10 @@ function deskPart() {
 }
 function adminPage() {
   if (!API_URL) return `<div class="wrap page">${head('Organiser panel', 'Score updates need the Google Sheet connection, which isn’t set up yet.')}</div>`;
-  if (!state.admin.pass) {
+  if (FRAMED) return `<div class="wrap page">${head('Organiser panel', 'For safety, the organiser panel only works when this site is opened directly, not inside another page.')}</div>`;
+  if (!signedIn()) {
     return `<div class="wrap page">${head('Organiser panel', 'Log in to update scores, match status and the bracket.')}
-      <div class="card rv" style="max-width:420px"><button class="btn" type="button" data-login>Log in</button></div></div>`;
+      <div class="card" style="max-width:420px"><button class="btn" type="button" data-login>Log in</button></div></div>`;
   }
   const f = state.admin.filter, q = norm(state.admin.q);
   let list = [...MATCHES].sort((x, y) => x.start - y.start || x.court - y.court);
@@ -583,12 +587,12 @@ function adminPage() {
   const filters = [['next', 'Not finished'], ['all', 'All'], ['M', 'Male'], ['W', 'Female'], ['ko', 'Knockouts']];
   return `<div class="wrap page">
     ${head('Organiser panel', `Changes reach the public site within ${REFRESH_SECONDS} seconds. Knockout names fill in by themselves from group results and winners.`, '<button class="btn btn--ghost" type="button" id="logout">Log out</button>')}
-    <h2 class="h2 rv">Live desk</h2>
-    <p class="note rv" style="margin-top:-6px">Start the match on each court, tap +1 for every point, then finish it. Each tap saves to the sheet.</p>
+    <h2 class="h2">Live desk</h2>
+    <p class="note" style="margin-top:-6px">Start the match on each court, tap +1 for every point, then finish it. Each tap saves to the sheet.</p>
     <div class="desk" data-part="desk">${deskPart()}</div>
     <h2 class="h2">All matches</h2>
     <div class="admin-bar"><div class="seg" role="group" aria-label="Show"><span class="seg__thumb" aria-hidden="true"></span>${filters.map(([k, l]) => `<button type="button" data-afilter="${k}" aria-pressed="${f === k}">${l}</button>`).join('')}</div>
-      <input class="search" id="aq" type="search" placeholder="Find a team or match" value="${esc(state.admin.q)}" aria-label="Find a team or match"></div>
+      <input class="search" id="aq" type="search" enterkeyhint="search" placeholder="Find a team or match" value="${esc(state.admin.q)}" aria-label="Find a team or match"></div>
     <datalist id="teamlist">${state.teams.map(t => `<option value="${esc(t.name)}">`).join('')}</datalist>
     <div class="list">${list.map(editor).join('') || '<p class="empty">Nothing to show for this filter.</p>'}</div>
   </div>`;
@@ -601,7 +605,7 @@ function editor(m) {
   return `<form class="ed" data-id="${esc(m.id)}">
     <div class="ed__id">${esc(code(m))}<small>${hm(m.start)}, court ${m.court}<br>${esc(label(m))}</small></div>
     <div class="ed__teams">${ko ? `<input class="input" name="a" list="teamlist" value="${esc(x.a || '')}" placeholder="${esc(auto(0))}" aria-label="${esc(code(m))} first team"><input class="input" name="b" list="teamlist" value="${esc(x.b || '')}" placeholder="${esc(auto(1))}" aria-label="${esc(code(m))} second team">` : `${tn(m.a)}<span class="note">v</span>${tn(m.b)}`}</div>
-    <div class="ed__ctrl"><input class="input" name="score" value="${esc(x.score || '')}" placeholder="${m.bo3 ? '21-18, 19-21, 21-15' : '21-18'}" aria-label="${esc(code(m))} score">
+    <div class="ed__ctrl"><input class="input" name="score" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(x.score || '')}" placeholder="${m.bo3 ? '21-18, 19-21, 21-15' : '21-18'}" aria-label="${esc(code(m))} score">
       <select class="input" name="winner" aria-label="${esc(code(m))} winner"><option value="">No winner yet</option>${winOpts}</select>
       <select class="input" name="status" aria-label="${esc(code(m))} status"><option value="scheduled" ${st === 'scheduled' ? 'selected' : ''}>Scheduled</option><option value="live" ${st === 'live' ? 'selected' : ''}>Live</option><option value="done" ${st === 'done' ? 'selected' : ''}>Finished</option></select></div>
     <div class="ed__save"><button class="btn" type="submit">Save</button><span class="msg" role="status"></span></div>
@@ -616,12 +620,12 @@ function queueSave(id, immediate) {
 }
 async function saveNow(id) {
   const x = r(id), m = BY_ID.get(id);
-  const body = { action: 'update', password: state.admin.pass, id, score: x.score || '', winner: x.winner || '', status: x.status || 'scheduled' };
+  const body = { action: 'update', ...creds(), id, score: x.score || '', winner: x.winner || '', status: x.status || 'scheduled' };
   if (m.stage !== 'group') { body.a = x.a || ''; body.b = x.b || ''; }
   try {
     const out = await post(body);
     if (out.ok) { state.pending.delete(id); const mark = document.querySelector(`[data-dksave="${id}"]`); if (mark) mark.textContent = 'Saved'; }
-    else if (out.error === 'auth') { state.pending.delete(id); state.admin.pass = null; writeSession('hbt.pass', null); updateAdminBtn(); toast('Your login has expired. Log in again.', true); render(); }
+    else if (out.error === 'auth') { state.pending.delete(id); signOut('Your sign-in has expired. Log in again to keep saving.'); render(); }
     else { toast(out.error || 'Not saved. Try again.', true); state.pending.delete(id); }
   } catch { toast('Not saved: no connection to the sheet. Retrying.', true); setTimeout(() => saveNow(id), 4000); }
 }
@@ -647,7 +651,7 @@ function deskAction(act, id, side) {
 }
 function updateAdminBtn() {
   const b = document.getElementById('adminbtn'), l = document.getElementById('adminlabel');
-  b.classList.toggle('is-in', !!state.admin.pass); l.textContent = state.admin.pass ? 'Admin panel' : 'Admin';
+  b.classList.toggle('is-in', signedIn()); l.textContent = signedIn() ? 'Admin panel' : 'Admin';
 }
 
 /* =============================================================== router */
@@ -655,13 +659,19 @@ const PAGES = { home, fixtures, groups, bracket, teams: teamsPage, rules: rulesP
 function route() { const h = location.hash.replace(/^#\/?/, ''); const [p, sub] = h.split('/'); return { page: PAGES[p] ? p : 'home', sub }; }
 let lastPage = null, enterTimer = null;
 function render() {
+  const entering = route().page !== lastPage;
+  if (entering && lastPage !== null && document.startViewTransition && !REDUCED) { document.startViewTransition(paint); return; }
+  paint();
+}
+function paint() {
   const { page, sub } = route();
   const view = document.getElementById('view');
   const entering = page !== lastPage;
   const keep = document.activeElement && ['fq', 'tq', 'aq'].includes(document.activeElement.id) ? document.activeElement.id : null;
   const caret = keep ? document.activeElement.selectionStart : 0;
   view.innerHTML = page === 'rules' ? rulesPage(sub) : PAGES[page]();
-  if (entering) { view.classList.add('is-entering'); clearTimeout(enterTimer); enterTimer = setTimeout(() => view.classList.remove('is-entering'), 1800); }
+  if (entering) { view.classList.add('is-entering'); clearTimeout(enterTimer); enterTimer = setTimeout(() => view.classList.remove('is-entering'), 1600); }
+  document.body.dataset.page = page;
   document.querySelectorAll('[data-route]').forEach(a => a.removeAttribute('aria-current'));
   document.querySelectorAll(`[data-route="${page}"]`).forEach(a => a.setAttribute('aria-current', 'page'));
   document.title = page === 'home' ? 'Hustlers Badminton Tournament 2026' : `${page[0].toUpperCase() + page.slice(1)} | Hustlers Badminton Tournament 2026`;
@@ -676,19 +686,23 @@ function render() {
 function refresh() {
   const { page } = route();
   if (page === 'home') {
-    const parts = { ticker: tickerPart, courts: courtsPart, next: nextPart, ruler: rulerPart };
+    const parts = { results: resultsPart, courtnote: courtNote, courts: courtsPart, next: nextPart, ruler: rulerPart };
     for (const [k, fn] of Object.entries(parts)) { const el = document.querySelector(`[data-part="${k}"]`); if (el) el.innerHTML = fn(); }
-    tickCount(false);
+    document.querySelectorAll('[data-part="courts"] .court, [data-part="ruler"] .ruler').forEach(el => el.classList.add('is-in'));
+    tickCount();
     return;
   }
   if (!document.getElementById('modal').hidden) return;
   if (page === 'admin' && (document.querySelector('[data-editing]') || state.pending.size)) return;
   render();
 }
+const seen = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('is-in'); seen.unobserve(e.target); } }), { threshold: 0.35 });
+function watch() {
+  document.querySelectorAll('.court, .ruler, .group, .hero:not(.is-in)').forEach(el => { if (!el.classList.contains('is-in')) seen.observe(el); });
+}
 function afterRender(page, entering) {
-  moveInk(); placeThumbs();
-  if (page === 'home') { startHero(); tickCount(true); if (entering) countUp(); }
-  else stopHero();
+  moveInk(); placeThumbs(); watch();
+  if (page === 'home') { tickCount(); state.introDone = true; }
   if (page === 'bracket') requestAnimationFrame(() => drawWires(entering && !REDUCED));
   updateAdminBtn();
 }
@@ -709,75 +723,22 @@ function placeThumbs() {
     seg.dataset.w = on.dataset.seg === 'W' || on.dataset.fixseg === 'W';
   });
 }
-function countUp() {
-  if (REDUCED) return;
-  document.querySelectorAll('.stat__n[data-to]').forEach((el, i) => {
-    const to = +el.dataset.to, t0 = performance.now() + i * 120, dur = 1300;
-    el.textContent = '0';
-    const step = now => { const p = Math.min(1, Math.max(0, (now - t0) / dur)); el.textContent = Math.round(to * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(step); };
-    requestAnimationFrame(step);
-  });
-}
-function tickCount(force) {
+function tickCount() {
   const el = document.getElementById('count'); if (!el) return;
   const { now, today, before, after } = dayState();
+  let html;
   if (before) {
-    let secs;
-    if (today) secs = Math.max(0, (FIRST_SERVE - now.min) * 60 - now.sec);
-    else secs = Math.max(0, Math.floor((Date.parse('2026-12-14T10:00:00+06:00') - Date.now()) / 1000));
-    const h = Math.floor(secs / 3600), m = Math.floor(secs % 3600 / 60), s = secs % 60;
-    const vals = [[h, 'hours'], [m, 'min'], [s, 'sec']];
-    if (force || !el.querySelector('[data-u]')) {
-      el.innerHTML = vals.map(([v, l], i) => `${i ? '<span class="count__sep">:</span>' : ''}<span class="count__u"><span class="count__n" data-u="${i}">${String(v).padStart(2, '0')}</span><span class="count__l">${l}</span></span>`).join('') + '<span class="count__cap">until the first serve at 10:00 AM</span>';
-    } else {
-      vals.forEach(([v], i) => { const n = el.querySelector(`[data-u="${i}"]`); const txt = String(v).padStart(2, '0'); if (n && n.textContent !== txt) { n.textContent = txt; n.classList.remove('tick'); void n.offsetWidth; n.classList.add('tick'); } });
-    }
+    const mins = today ? FIRST_SERVE - now.min : Math.max(0, Math.ceil((Date.parse('2026-12-14T10:00:00+06:00') - Date.now()) / 60000));
+    const h = Math.floor(mins / 60), m = mins % 60;
+    html = `<span class="count__u"><span class="count__n">${h}</span><span class="count__l">${h === 1 ? 'hour' : 'hours'}</span></span><span class="count__sep">:</span><span class="count__u"><span class="count__n">${String(m).padStart(2, '0')}</span><span class="count__l">min</span></span><span class="count__cap">to the first serve at 10:00 AM</span>`;
+  } else if (after) {
+    html = '<span class="count__u count__u--word"><span class="count__n">Full time</span><span class="count__l">The bracket shows the champions</span></span>';
   } else {
     const live = MATCHES.filter(m => status(m) === 'live').length;
-    const html = after ? '<span class="count__u"><span class="count__n">Full time</span><span class="count__l">see the bracket for the champions</span></span>'
-      : `<span class="count__u"><span class="count__n">${live ? `${live} live` : 'On now'}</span><span class="count__l">${live ? 'matches on court' : 'play runs until the finals'}</span></span>`;
-    if (el.innerHTML !== html) el.innerHTML = html;
+    html = `<span class="count__u count__u--word"><span class="count__n">${live ? `${live} live` : 'Play is on'}</span><span class="count__l">${live ? (live === 1 ? 'match on court now' : 'matches on court now') : 'until the finals at 7:50 PM'}</span></span>`;
   }
+  if (el.innerHTML !== html) el.innerHTML = html;
 }
-
-/* hero sparks and parallax */
-let heroRAF = null, heroBound = false;
-function startHero() {
-  const hero = document.getElementById('hero'), cv = document.getElementById('sparks');
-  if (!hero || !cv) return;
-  cancelAnimationFrame(heroRAF);
-  if (!heroBound) {
-    heroBound = true;
-    const move = (dx, dy) => { const p = document.querySelector('.hero__par'); if (p && !REDUCED) p.style.transform = `translate3d(${dx}px, ${dy + Math.min(scrollY, 600) * .22}px, 0)`; };
-    let mx = 0, my = 0;
-    window.addEventListener('mousemove', e => { mx = -(e.clientX / innerWidth - .5) * 18; my = -(e.clientY / innerHeight - .5) * 12; move(mx, my); }, { passive: true });
-    window.addEventListener('scroll', () => move(mx, my), { passive: true });
-  }
-  if (REDUCED) return;
-  const ctx = cv.getContext('2d');
-  let W = 0, H = 0;
-  const size = () => { const dpr = Math.min(2, devicePixelRatio || 1); W = cv.clientWidth; H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
-  size();
-  const N = innerWidth < 700 ? 28 : 56;
-  const mk = () => ({ x: W * (.45 + Math.random() * .55), y: H * (.25 + Math.random() * .6), vx: .3 + Math.random() * 1.1, vy: -(.2 + Math.random() * .9), life: 0, max: 80 + Math.random() * 140, r: .6 + Math.random() * 1.8 });
-  const ps = Array.from({ length: N }, () => { const p = mk(); p.life = Math.random() * p.max; return p; });
-  const frame = () => {
-    if (!cv.isConnected) return;
-    if (document.hidden) { heroRAF = requestAnimationFrame(frame); return; }
-    if (cv.clientWidth !== W) size();
-    ctx.clearRect(0, 0, W, H);
-    for (const p of ps) {
-      p.life++; p.x += p.vx; p.y += p.vy; p.vy -= .004;
-      if (p.life > p.max || p.x > W + 10 || p.y < -10) Object.assign(p, mk());
-      const a = Math.sin(Math.PI * p.life / p.max);
-      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(251, ${120 + Math.floor(p.r * 30)}, 60, ${(a * .85).toFixed(3)})`; ctx.fill();
-    }
-    heroRAF = requestAnimationFrame(frame);
-  };
-  heroRAF = requestAnimationFrame(frame);
-}
-function stopHero() { cancelAnimationFrame(heroRAF); }
 
 /* =============================================================== events */
 document.addEventListener('click', e => {
@@ -794,16 +755,26 @@ document.addEventListener('click', e => {
   const dk = t.closest('[data-dk]'); if (dk) { deskAction(dk.dataset.dk, dk.dataset.id, +dk.dataset.side); return; }
   const mt = t.closest('[data-match]'); if (mt && !t.closest('form.ed')) { matchModal(mt.dataset.match); return; }
   const tm = t.closest('[data-team]'); if (tm) { teamModal(tm.dataset.team); return; }
-  if (t.closest('#adminbtn') || t.closest('[data-login]')) { if (state.admin.pass) location.hash = '#/admin'; else loginModal(); return; }
+  if (t.closest('#adminbtn') || t.closest('[data-login]')) { if (signedIn()) location.hash = '#/admin'; else loginModal(); return; }
   const s = t.closest('[data-seg]'); if (s) { state.seg = s.dataset.seg; write('hbt.seg', state.seg); lastPage = null; render(); return; }
   const f = t.closest('[data-fixseg]'); if (f) { state.fixSeg = f.dataset.fixseg; render(); return; }
   const af = t.closest('[data-afilter]'); if (af) { state.admin.filter = af.dataset.afilter; render(); return; }
   const j = t.closest('[data-jump]'); if (j) { e.preventDefault(); document.getElementById(j.dataset.jump)?.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth' }); return; }
   const tg = t.closest('#toggleall');
   if (tg) { const ds = [...document.querySelectorAll('.acc details')]; const anyOpen = ds.some(d => d.open); ds.forEach(d => { d.open = !anyOpen; }); tg.textContent = anyOpen ? 'Open all' : 'Close all'; return; }
-  if (t.closest('#logout')) { state.admin.pass = null; writeSession('hbt.pass', null); updateAdminBtn(); toast('Logged out'); render(); }
+  if (t.closest('#logout')) { signOut('Logged out'); render(); }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+document.addEventListener('keydown', e => {
+  const m = document.getElementById('modal');
+  if (m.hidden) return;
+  if (e.key === 'Escape') { closeModal(); return; }
+  if (e.key !== 'Tab') return;
+  const f = [...m.querySelectorAll('button, [href], input, select, textarea')].filter(x => !x.disabled && x.offsetParent !== null);
+  if (!f.length) return;
+  const first = f[0], last = f[f.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
 document.addEventListener('input', e => {
   if (e.target.id === 'fq') { state.query = e.target.value; render(); }
   if (e.target.id === 'tq') { state.teamQuery = e.target.value; render(); }
@@ -828,8 +799,8 @@ document.addEventListener('submit', async e => {
     btn.disabled = true; msg.textContent = '';
     try {
       const out = await post({ action: 'login', password: pw });
-      if (out.ok) { state.admin.pass = pw; writeSession('hbt.pass', pw); closeModal(); updateAdminBtn(); toast('Logged in as organiser'); if (route().page === 'admin') render(); else location.hash = '#/admin'; }
-      else { msg.className = 'msg msg--err'; msg.textContent = out.error && out.error !== 'auth' ? out.error : 'That password is not right. Check it and try again.'; }
+      if (out.ok) { if (out.token) { state.admin.token = out.token; writeSession('hbt.tok', out.token); } else state.admin.legacyPass = pw; closeModal(); updateAdminBtn(); toast('Logged in as organiser'); if (route().page === 'admin') render(); else location.hash = '#/admin'; }
+      else { msg.className = 'msg msg--err'; msg.textContent = out.error === 'locked' ? 'Too many wrong passwords were tried, so sign-in is paused for 15 minutes. Organisers already signed in can keep working.' : out.error && out.error !== 'auth' ? out.error : 'That password is not right. Check it and try again.'; }
     } catch { msg.className = 'msg msg--err'; msg.textContent = 'Could not reach the Google Sheet. Check your connection and try again.'; }
     btn.disabled = false; return;
   }
@@ -846,8 +817,10 @@ document.addEventListener('submit', async e => {
   state.pending.set(id, true);
   await saveNow(id);
   btn.disabled = false;
-  if (!state.pending.has(id) && state.admin.pass) { msg.className = 'msg msg--ok'; msg.textContent = 'Saved'; form.removeAttribute('data-editing'); toast(`${code(BY_ID.get(id))} saved`); setTimeout(() => refresh(), 700); }
+  if (!state.pending.has(id) && signedIn()) { msg.className = 'msg msg--ok'; msg.textContent = 'Saved'; form.removeAttribute('data-editing'); toast(`${code(BY_ID.get(id))} saved`); setTimeout(() => refresh(), 700); }
 });
+window.addEventListener('online', () => { setSync(); load(); });
+window.addEventListener('offline', setSync);
 window.addEventListener('hashchange', () => { closeModal(); render(); });
 window.addEventListener('resize', () => { moveInk(); placeThumbs(); if (route().page === 'bracket') drawWires(false); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
@@ -856,5 +829,5 @@ document.fonts?.ready?.then(() => { moveInk(); placeThumbs(); if (route().page =
 render();
 load();
 if (API_URL) setInterval(() => { if (!document.hidden) load(); }, Math.max(10, REFRESH_SECONDS) * 1000);
-setInterval(() => { if (!document.hidden && route().page === 'home') tickCount(false); }, 1000);
+setInterval(() => { if (!document.hidden && route().page === 'home') tickCount(); }, 15000);
 setInterval(() => { if (!document.hidden && route().page === 'home' && !state.connected) refresh(); }, 60000);

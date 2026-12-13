@@ -13,6 +13,13 @@ function adminPassword_() {
   return PropertiesService.getScriptProperties().getProperty('ADMIN_PASSWORD') || '';
 }
 
+// Organisers sign in once and get a session token; the password itself is never sent again.
+const SESSION_SECONDS = 21600;      // 6 hours, renewed every time the token is used
+const MAX_FAILED_LOGINS = 20;       // across everyone, within FAIL_WINDOW_SECONDS
+const FAIL_WINDOW_SECONDS = 900;
+const LOCK_SECONDS = 900;           // new logins pause for 15 minutes; signed-in organisers keep working
+const LOG_TAB = 'HBT Log';
+
 const MATCH_TAB = 'HBT Matches';
 const TEAM_TAB = 'HBT Teams';
 const MATCH_HEAD = ['Match', 'Segment', 'Stage', 'Group', 'Team A', 'Team B', 'Time', 'Court', 'Score', 'Winner', 'Status', 'Updated'];
@@ -63,6 +70,7 @@ function payload_() {
     matches: m.filter(function (r) { return r[0]; }).map(function (r) {
       return { id: r[0], a: r[4], b: r[5], score: r[8], winner: r[9], status: status_(r[10]) };
     }),
+    // Only these four team columns are ever published. Anything else in the sheet stays private.
     teams: t.filter(function (r) { return r[0]; }).map(function (r) {
       return { name: r[0], p1: r[3], p2: r[4], desig: r[5] };
     })
@@ -70,42 +78,157 @@ function payload_() {
 }
 
 function doGet() {
-  const cache = CacheService.getScriptCache();
-  const hit = cache.get('payload');
-  if (hit) return ContentService.createTextOutput(hit).setMimeType(ContentService.MimeType.JSON);
-  const out = JSON.stringify(payload_());
-  cache.put('payload', out, 10);
-  return ContentService.createTextOutput(out).setMimeType(ContentService.MimeType.JSON);
+  try {
+    const cache = CacheService.getScriptCache();
+    const hit = cache.get('payload');
+    if (hit) return ContentService.createTextOutput(hit).setMimeType(ContentService.MimeType.JSON);
+    const out = JSON.stringify(payload_());
+    cache.put('payload', out, 10);
+    return ContentService.createTextOutput(out).setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    console.error('doGet failed: ' + err);
+    return json_({ ok: false, error: 'Results are unavailable for a moment.' });
+  }
 }
+
+/* ---------- sign-in, sessions and the guess budget ---------- */
+function digest_(v) {
+  return Utilities.base64Encode(Utilities.computeHmacSha256Signature(String(v), 'hbt-compare'));
+}
+function samePassword_(given, real) {
+  const a = digest_(given), b = digest_(real);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0 && a.length === b.length;
+}
+function loginLocked_() { return CacheService.getScriptCache().get('login-locked') === '1'; }
+function recordFailure_() {
+  const cache = CacheService.getScriptCache();
+  const n = Number(cache.get('login-fails') || 0) + 1;
+  cache.put('login-fails', String(n), FAIL_WINDOW_SECONDS);
+  if (n >= MAX_FAILED_LOGINS) {
+    cache.put('login-locked', '1', LOCK_SECONDS);
+    cache.remove('login-fails');
+    log_('login paused', '', n + ' wrong passwords in ' + FAIL_WINDOW_SECONDS / 60 + ' minutes');
+  }
+}
+function newSession_() {
+  const token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  CacheService.getScriptCache().put('session:' + token, '1', SESSION_SECONDS);
+  return token;
+}
+function validSession_(token) {
+  if (!token || !/^[0-9a-f]{64}$/.test(String(token))) return false;
+  const cache = CacheService.getScriptCache();
+  if (cache.get('session:' + token) !== '1') return false;
+  cache.put('session:' + token, '1', SESSION_SECONDS);
+  return true;
+}
+
+/* ---------- audit trail: one row per change, never passwords or tokens ---------- */
+function log_(action, match, detail) {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    let sh = ss.getSheetByName(LOG_TAB);
+    if (!sh) {
+      sh = ss.insertSheet(LOG_TAB);
+      sh.getRange(1, 1, 1, 4).setValues([['Time', 'Action', 'Match', 'Detail']]).setFontWeight('bold');
+      sh.setFrozenRows(1);
+    }
+    sh.appendRow([new Date(), action, match, plain_(detail).slice(0, 300)]);
+  } catch (err) { console.error('log failed: ' + err); }
+}
+
+/* ---------- input checks ---------- */
+// A cell value that starts with = + - or @ would become a live formula; store it as text instead.
+function plain_(v) {
+  v = String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').trim();
+  return /^[=+\-@]/.test(v) ? "'" + v : v;
+}
+const SCORE_RE = /^\d{1,2}\s*-\s*\d{1,2}(\s*,\s*\d{1,2}\s*-\s*\d{1,2}){0,2}$/;
+function teamNames_() {
+  const t = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TEAM_TAB).getDataRange().getDisplayValues().slice(1);
+  return t.map(function (r) { return String(r[0]).trim(); }).filter(String);
+}
+function sameName_(a, b) { return String(a).trim().toLowerCase() === String(b).trim().toLowerCase(); }
 
 function doPost(e) {
   let body;
   try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'Bad request' }); }
+  if (!body || typeof body !== 'object') return json_({ ok: false, error: 'Bad request' });
+  try {
+    return handle_(body);
+  } catch (err) {
+    console.error('doPost failed: ' + err);
+    return json_({ ok: false, error: 'Not saved. Try again in a moment.' });
+  }
+}
+
+function handle_(body) {
   const pw = adminPassword_();
   if (!pw) return json_({ ok: false, error: 'The admin password is not set. Add ADMIN_PASSWORD in Apps Script > Project Settings > Script Properties.' });
-  if (!body || body.password !== pw) {
-    Utilities.sleep(800);
-    return json_({ ok: false, error: 'auth' });
+
+  if (body.action === 'logout') {
+    if (body.token && /^[0-9a-f]{64}$/.test(String(body.token))) CacheService.getScriptCache().remove('session:' + body.token);
+    return json_({ ok: true });
   }
-  if (body.action === 'login') return json_({ ok: true });
+
+  // Signed-in organisers use their token. A password is only accepted while login is not paused.
+  let authed = validSession_(body.token);
+  if (!authed && body.password !== undefined) {
+    if (loginLocked_()) return json_({ ok: false, error: 'locked' });
+    if (samePassword_(body.password, pw)) authed = true;
+    else { recordFailure_(); Utilities.sleep(800); return json_({ ok: false, error: 'auth' }); }
+  }
+  if (!authed) return json_({ ok: false, error: 'auth' });
+
+  if (body.action === 'login') { log_('login', '', 'organiser signed in'); return json_({ ok: true, token: newSession_() }); }
   if (body.action !== 'update') return json_({ ok: false, error: 'Unknown action' });
 
   const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
+  if (!lock.tryLock(10000)) return json_({ ok: false, error: 'The sheet is busy. Try again.' });
   try {
     ensureTabs_();
     const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(MATCH_TAB);
     const ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getDisplayValues().map(function (r) { return r[0]; });
     const i = ids.indexOf(String(body.id));
-    if (i < 0) return json_({ ok: false, error: 'Match ' + body.id + ' is not in the sheet' });
+    if (i < 0) return json_({ ok: false, error: 'That match is not in the sheet.' });
     const row = i + 2;
-    const cell = function (col, v) { if (v !== undefined) sh.getRange(row, col).setValue(String(v).slice(0, 120)); };
-    if (body.a !== undefined && sh.getRange(row, 3).getValue() !== 'group') { cell(5, body.a); cell(6, body.b); }
-    cell(9, body.score);
-    cell(10, body.winner);
-    cell(11, status_(body.status));
-    sh.getRange(row, 12).setValue(new Date());
-    CacheService.getScriptCache().remove('payload');
+    const cur = sh.getRange(row, 1, 1, 12).getDisplayValues()[0];
+    const isGroup = cur[2] === 'group';
+    const names = teamNames_();
+    const known = function (n) { return n === '' || names.some(function (x) { return sameName_(x, n); }); };
+
+    const next = { a: cur[4], b: cur[5], score: cur[8], winner: cur[9], status: status_(cur[10]) };
+    if (!isGroup && body.a !== undefined) {
+      next.a = String(body.a || '').trim(); next.b = String(body.b || '').trim();
+      if (!known(next.a) || !known(next.b)) return json_({ ok: false, error: 'Use team names exactly as they appear in the team list.' });
+    }
+    if (body.score !== undefined) {
+      next.score = String(body.score || '').trim();
+      if (next.score && !SCORE_RE.test(next.score)) return json_({ ok: false, error: 'Write the score like 21-18, or 21-18, 19-21, 21-15.' });
+    }
+    if (body.winner !== undefined) {
+      next.winner = String(body.winner || '').trim();
+      if (next.winner && !known(next.winner)) return json_({ ok: false, error: 'The winner must be one of the teams.' });
+      if (next.winner && isGroup && !sameName_(next.winner, cur[4]) && !sameName_(next.winner, cur[5])) return json_({ ok: false, error: 'The winner must be one of the two teams in this match.' });
+    }
+    if (body.status !== undefined) next.status = status_(body.status);
+
+    const changes = [];
+    const put = function (col, key, label) {
+      const v = plain_(next[key]);
+      if (String(cur[col - 1]) === String(next[key])) return;
+      sh.getRange(row, col).setNumberFormat('@').setValue(v);
+      changes.push(label + ': ' + (cur[col - 1] || '(blank)') + ' > ' + (next[key] || '(blank)'));
+    };
+    if (!isGroup) { put(5, 'a', 'Team A'); put(6, 'b', 'Team B'); }
+    put(9, 'score', 'Score'); put(10, 'winner', 'Winner'); put(11, 'status', 'Status');
+    if (changes.length) {
+      sh.getRange(row, 12).setValue(new Date());
+      CacheService.getScriptCache().remove('payload');
+      log_('update', cur[0], changes.join('; '));
+    }
     return json_({ ok: true });
   } finally {
     lock.releaseLock();
