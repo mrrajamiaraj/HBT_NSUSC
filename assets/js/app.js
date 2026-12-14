@@ -1,5 +1,5 @@
-import { SEED } from './data.js?v=20261214092334';
-import { API_URL, REFRESH_SECONDS } from './config.js?v=20261214092334';
+import { SEED } from './data.js?v=20261214100405';
+import { API_URL, REFRESH_SECONDS } from './config.js?v=20261214100405';
 
 /* ================================================================ state */
 const EVENT_DATE = '2026-12-14';
@@ -398,9 +398,21 @@ function bracket() {
     return `<section class="round"><h2 class="round__name">${name}</h2><p class="round__time">From ${hm(t0)}${ms[0].bo3 ? ', best of 3' : ', one set to 21'}</p>
       <div class="round__col">${ms.map(node).join('')}${champ}</div></section>`;
   }).join('');
-  return `<div class="wrap page">
-    ${head('Bracket', `${seg === 'M' ? 'Group winners meet runners-up from the paired group: A with H, B with G, C with F, D with E.' : 'Each group winner meets the other group’s runner-up.'} Names fill in as groups and matches finish. On a computer, point at a team to trace its route.`, segButtons(seg, false))}
-    <div class="bracket"><div class="bracket__grid" id="bgrid"><svg class="bracket__wires" id="wires" aria-hidden="true"></svg>${cols}</div></div>
+  const order = seg === 'M' ? 'ABCDHGFE'.split('') : ['A', 'B'];
+  const played = MATCHES.filter(m => m.seg === seg && m.stage === 'group');
+  const groupCol = `<section class="round round--groups"><h2 class="round__name">Group stage</h2><p class="round__time">${seg === 'M' ? '32' : '8'} teams, top two go through</p>
+    <div class="round__col">${order.map(g => {
+      const st = standings(seg, g);
+      const rows = st.rows.map((t, i) => {
+        const slot = i < 2 ? `${g}${i + 1}` : '';
+        const cls = i < 2 ? (st.complete ? 'is-through' : 'is-on') : (st.complete ? 'is-out' : '');
+        return `<button type="button" class="gcard__row ${cls}" data-team="${esc(t.name)}" data-t="${esc(norm(t.name))}" ${slot ? `data-gslot="${slot}"` : ''}><span class="gcard__pos">${i + 1}</span><span class="tn">${esc(t.name)}</span><span class="gcard__pts">${t.pts}</span></button>`;
+      }).join('');
+      return `<div class="gcard ${seg === 'W' ? 'gcard--w' : ''}" data-node="G:${g}"><div class="gcard__head"><b>Group ${g}</b><small>${st.complete ? 'Final table' : `${st.played} of ${st.total} played`}</small></div>${rows}</div>`;
+    }).join('')}</div></section>`;
+  return `<div class="wrap wrap--wide page">
+    ${head('Bracket', `${seg === 'M' ? 'Group winners meet runners-up from the paired group: A with H, B with G, C with F, D with E.' : 'Each group winner meets the other group’s runner-up.'} The group tables update live; names move into the knockouts as groups and matches finish. Tap any team for its matches, or on a computer point at it to trace its route.`, segButtons(seg, false))}
+    <div class="bracket"><div class="bracket__grid" id="bgrid"><svg class="bracket__wires" id="wires" aria-hidden="true"></svg>${groupCol}${cols}</div></div>
   </div>`;
 }
 function drawWires(animate) {
@@ -412,6 +424,17 @@ function drawWires(animate) {
   let i = 0;
   for (const m of MATCHES.filter(x => x.seg === state.seg && x.stage !== 'group')) {
     const to = grid.querySelector(`[data-node="${m.id}"]`); if (!to) continue;
+    [m.src_a, m.src_b].forEach((src, side) => {
+      if (src.startsWith('W:')) return;
+      const from = grid.querySelector(`[data-gslot="${src}"]`); if (!from) return;
+      const row = to.querySelectorAll('.node__team')[side] || to;
+      const a = from.getBoundingClientRect(), b = row.getBoundingClientRect();
+      const x1 = a.right - g.left, y1 = a.top + a.height / 2 - g.top, x2 = b.left - g.left, y2 = b.top + b.height / 2 - g.top;
+      const k = (i % 16) / 15, xm = x1 + (x2 - x1) * (0.25 + 0.5 * k);
+      const len = Math.abs(x2 - x1) + Math.abs(y2 - y1) + 2;
+      const done = standings(m.seg, src[0]).complete;
+      paths.push(`<path d="M${x1},${y1} H${xm} V${y2} H${x2}" data-from="G:${src[0]}" data-to="${m.id}" class="gw ${done ? 'won' : ''}" style="--len:${len.toFixed(0)};--i:${i++}"/>`);
+    });
     for (const src of [m.src_a, m.src_b]) {
       if (!src.startsWith('W:')) continue;
       const fromId = src.slice(2);
@@ -809,12 +832,12 @@ document.addEventListener('focusin', e => { const f = e.target.closest('form.ed'
 document.addEventListener('focusout', e => { const f = e.target.closest('form.ed'); if (f && !f.contains(e.relatedTarget)) f.removeAttribute('data-editing'); });
 document.addEventListener('mouseover', e => {
   const grid = document.getElementById('bgrid'); if (!grid) return;
-  const tm = e.target.closest('.node__team[data-t]');
+  const tm = e.target.closest('#bgrid [data-t]');
   grid.querySelectorAll('.hl').forEach(x => x.classList.remove('hl'));
   grid.querySelectorAll('path.hot').forEach(x => x.classList.remove('hot'));
   if (!tm) return;
   const nodes = new Set();
-  grid.querySelectorAll(`.node__team[data-t="${CSS.escape(tm.dataset.t)}"]`).forEach(x => { x.classList.add('hl'); nodes.add(x.closest('[data-node]').dataset.node); });
+  grid.querySelectorAll(`[data-t="${CSS.escape(tm.dataset.t)}"]`).forEach(x => { x.classList.add('hl'); nodes.add(x.closest('[data-node]').dataset.node); });
   grid.querySelectorAll('path').forEach(p => { if (nodes.has(p.dataset.from) && nodes.has(p.dataset.to)) p.classList.add('hot'); });
 });
 document.addEventListener('submit', async e => {

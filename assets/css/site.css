@@ -340,8 +340,8 @@ body:not([data-page]) .foot { visibility: hidden; }
 
 /* ---------- bracket ---------- */
 .bracket { position: relative; overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; padding: 4px 4px 12px; }
-.bracket__grid { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(240px, 1fr); gap: 0 48px; min-width: max-content; }
-@media (min-width: 1100px) { .bracket__grid { min-width: 0; } }
+.bracket__grid { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(210px, 1fr); gap: 0 44px; min-width: max-content; }
+@media (min-width: 1240px) { .bracket__grid { min-width: 0; } }
 .bracket__wires { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 0; }
 .bracket__wires path { fill: none; stroke: var(--line-mid); stroke-width: 1.5; stroke-dasharray: var(--len); stroke-dashoffset: 0; transition: stroke .3s, stroke-width .3s; }
 .bracket__wires.draw path { animation: draw 1s var(--ease) both; animation-delay: calc(var(--i, 0) * 50ms + 250ms); }
@@ -616,6 +616,29 @@ body[data-page="admin"] .phead { --pos: 80% 70%; }
   .count__n.is-new, .is-entering .phead::after { animation: none; }
 }
 
+/* bracket: the group stage feeds the knockouts */
+.round--groups { margin-right: 26px; }
+.round--groups .round__col { justify-content: space-between; gap: 12px; }
+.gcard { position: relative; z-index: 1; background: var(--court); padding: 8px 8px 6px; }
+.gcard::before { content: ""; position: absolute; inset: 4px; border: 1px solid var(--court-line); pointer-events: none; }
+.gcard__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 2px 4px 6px; font: 800 15px/1 var(--cond); }
+.gcard__head small { font: 600 12.5px/1 var(--cond); color: #a8c3bd; }
+.gcard--w .gcard__head b { color: var(--women); }
+.gcard__row { position: relative; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 6px; width: 100%; padding: 5px 6px 5px 8px; background: none; border: 0; border-top: 1px solid rgba(238, 241, 234, .1); color: var(--line); text-align: left; transition: background var(--d-2); }
+.gcard__row .tn { font-size: 14.5px; line-height: 1.15; overflow-wrap: anywhere; }
+.gcard__pos { font: 700 12px/1 var(--cond); color: #a8c3bd; }
+.gcard__pts { font: 800 15px/1 var(--display); min-width: 1.2em; text-align: right; }
+.gcard__row.is-on::before, .gcard__row.is-through::before { content: ""; position: absolute; left: 0; top: 3px; bottom: 3px; width: 3px; }
+.gcard__row.is-on::before { background: rgba(251, 146, 60, .45); }
+.gcard__row.is-through::before { background: var(--shuttle); }
+.gcard--w .gcard__row.is-through::before { background: var(--women); }
+.gcard__row.is-through .tn { color: var(--line); }
+.gcard__row.is-out { opacity: .5; }
+.gcard__row.hl { background: rgba(251, 146, 60, .18); }
+.bracket__wires path.gw { stroke-dasharray: 3 5; stroke: rgba(238, 241, 234, .28); animation: none; }
+.bracket__wires path.gw.won { stroke-dasharray: none; stroke: rgba(251, 146, 60, .65); }
+.bracket__wires path.gw.hot { stroke: var(--shuttle); stroke-dasharray: none; stroke-width: 3; }
+
 /* hover feedback for mouse and trackpad only */
 @media (hover: hover) {
   a:hover { color: #fdba74; }
@@ -644,4 +667,7 @@ body[data-page="admin"] .phead { --pos: 80% 70%; }
   .pick__t:not(:disabled):not(.is-win):hover { border-color: var(--shuttle); background: var(--court-2, var(--court)); }
   .pick__link:hover, .pick__set summary:hover { color: var(--line); }
   .toast__btn:hover { background: var(--ink-3); }
+}
+@media (hover: hover) {
+  .gcard__row:hover { background: rgba(238, 241, 234, .06); }
 }
