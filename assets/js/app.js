@@ -1,5 +1,5 @@
-import { SEED } from './data.js?v=20261214102318';
-import { API_URL, REFRESH_SECONDS } from './config.js?v=20261214102318';
+import { SEED } from './data.js?v=20261214135740';
+import { API_URL, REFRESH_SECONDS } from './config.js?v=20261214135740';
 
 /* ================================================================ state */
 const EVENT_DATE = '2026-12-14';
@@ -95,7 +95,21 @@ function standings(seg, g) {
     if (list.filter(z => z.pts === x.pts).length === 2) { const h = h2h(x, y); if (h) return h; }
     return (y.diff - x.diff) || (order.get(x.name) - order.get(y.name));
   });
-  return { rows: list, complete: done === ms.length && ms.length > 0, played: done, total: ms.length };
+  const complete = done === ms.length && ms.length > 0;
+  // three or more teams level on points: head-to-head goes round in a circle, so unless
+  // recorded scores split them, their order is for the organising committee to decide
+  const undecided = new Set(), tied = new Set();
+  if (complete) {
+    for (const pts of new Set(list.map(x => x.pts))) {
+      const idx = list.map((x, i) => x.pts === pts ? i : -1).filter(i => i >= 0);
+      if (idx.length < 3) continue;
+      const diffs = idx.map(i => list[i].diff);
+      if (new Set(diffs).size === diffs.length && diffs.some(d => d !== 0)) continue;
+      idx.forEach(i => tied.add(list[i].name));
+      if (Math.max(...idx) >= 2) idx.filter(i => i < 2).forEach(i => undecided.add(i));
+    }
+  }
+  return { rows: list, complete, played: done, total: ms.length, undecided, tied };
 }
 function placeholder(src) {
   if (src.startsWith('W:')) return `Winner ${src.slice(2).replace(/^WSF/, 'SF').replace(/^WF$/, 'final')}`;
@@ -104,8 +118,10 @@ function placeholder(src) {
 function slot(seg, src) {
   if (src.startsWith('W:')) return winnerOf(src.slice(2));
   const st = standings(seg, src[0]);
-  return st.complete ? (st.rows[+src[1] - 1]?.name || null) : null;
+  if (!st.complete || st.undecided.has(+src[1] - 1)) return null;
+  return st.rows[+src[1] - 1]?.name || null;
 }
+const groupTie = (seg, src) => !src.startsWith('W:') && standings(seg, src[0]).undecided.has(+src[1] - 1);
 function sides(m) {
   const x = r(m.id);
   if (m.stage === 'group') return [x.a || m.a, x.b || m.b];
@@ -120,7 +136,7 @@ function winnerOf(id) {
   return w;
 }
 function status(m) { const x = r(m.id); if (x.status === 'live') return 'live'; if (x.status === 'done' || x.winner) return 'done'; return 'scheduled'; }
-function sideName(m, i) { const s = sides(m)[i]; return s ? { name: s, tbd: false } : { name: placeholder(i ? m.src_b : m.src_a), tbd: true }; }
+function sideName(m, i) { const s = sides(m)[i]; if (s) return { name: s, tbd: false }; const src = i ? m.src_b : m.src_a; return { name: placeholder(src) + (groupTie(m.seg, src) ? ', to be decided' : ''), tbd: true }; }
 const nextOf = id => MATCHES.find(m => m.src_a === `W:${id}` || m.src_b === `W:${id}`);
 function label(m) {
   if (m.stage === 'group') return `${m.seg === 'W' ? 'Women' : 'Men'}, group ${m.group}`;
@@ -359,7 +375,7 @@ function groups() {
   const cards = gs.map((g, gi) => {
     const st = standings(seg, g);
     const ms = groupMatches(seg, g).sort((x, y) => x.start - y.start);
-    const rows = st.rows.map((t, ti) => `<button type="button" class="stand__row hit ${st.played && ti < 2 ? 'q' : ''}" data-team="${esc(t.name)}">
+    const rows = st.rows.map((t, ti) => `<button type="button" class="stand__row hit ${st.played && ti < 2 && !st.undecided.has(ti) ? 'q' : ''} ${st.tied.has(t.name) ? 'is-tied' : ''}" data-team="${esc(t.name)}">
       <span>${tn(t.name)}<span class="bar"><i style="--w:${(t.pts / 6 * 100).toFixed(0)}%"></i></span></span><span>${t.p}</span><span>${t.w}</span><span>${t.l}</span><span class="pts">${t.pts}</span></button>`).join('');
     const mini = ms.map(m => {
       const w = winnerOf(m.id);
@@ -369,6 +385,7 @@ function groups() {
     }).join('');
     return `<section class="group"><div class="group__head"><div class="plate ${seg === 'W' ? 'plate--w' : ''}"><span>${g}</span></div><h2 class="h3">Group ${g}</h2><span class="group__prog">${st.played} of ${st.total}<br>played</span></div>
       <div class="stand"><div class="stand__row head"><span>Team</span><span title="Played">P</span><span title="Won">W</span><span title="Lost">L</span><span title="Points">Pts</span></div>${rows}</div>
+      ${st.tied.size ? `<p class="tienote">${esc([...st.tied].join(', '))} are level on ${st.rows.find(x => st.tied.has(x.name)).pts} points and each beat one of the others, so head-to-head cannot separate them. The organising committee decides who goes through.</p>` : ''}
       <div class="mini">${mini}</div></section>`;
   }).join('');
   return `<div class="wrap wrap--wide page">
@@ -414,10 +431,10 @@ function bracket() {
       const st = standings(seg, g);
       const rows = st.rows.map((t, i) => {
         const slot = i < 2 ? `${g}${i + 1}` : '';
-        const cls = i < 2 ? (st.complete ? 'is-through' : 'is-on') : (st.complete ? 'is-out' : '');
+        const cls = st.tied.has(t.name) ? 'is-tied' : i < 2 ? (st.complete ? 'is-through' : 'is-on') : (st.complete ? 'is-out' : '');
         return `<button type="button" class="gcard__row ${cls}" data-team="${esc(t.name)}" data-t="${esc(norm(t.name))}" ${slot ? `data-gslot="${slot}"` : ''}><span class="gcard__pos">${i + 1}</span><span class="tn">${esc(t.name)}</span><span class="gcard__pts">${t.pts}</span></button>`;
       }).join('');
-      return `<div class="gcard ${seg === 'W' ? 'gcard--w' : ''}" data-node="G:${g}"><div class="gcard__head"><b>Group ${g}</b><small>${st.complete ? 'Final table' : `${st.played} of ${st.total} played`}</small></div>${rows}</div>`;
+      return `<div class="gcard ${seg === 'W' ? 'gcard--w' : ''}" data-node="G:${g}"><div class="gcard__head"><b>Group ${g}</b><small>${st.tied.size ? 'Level on points, committee decides' : st.complete ? 'Final table' : `${st.played} of ${st.total} played`}</small></div>${rows}</div>`;
     }).join('')}</div></section>`;
   return `<div class="wrap wrap--wide page">
     ${head('Bracket', `${seg === 'M' ? 'Group winners meet runners-up from the paired group: A with H, B with G, C with F, D with E.' : 'Each group winner meets the other group’s runner-up.'} The group tables update live; names move into the knockouts as groups and matches finish. Tap any team for its matches, or on a computer point at it to trace its route.`, segButtons(seg, false))}
@@ -441,7 +458,7 @@ function drawWires(animate) {
       const x1 = a.right - g.left, y1 = a.top + a.height / 2 - g.top, x2 = b.left - g.left, y2 = b.top + b.height / 2 - g.top;
       const k = (i % 16) / 15, xm = x1 + (x2 - x1) * (0.25 + 0.5 * k);
       const len = Math.abs(x2 - x1) + Math.abs(y2 - y1) + 2;
-      const done = standings(m.seg, src[0]).complete;
+      const gst = standings(m.seg, src[0]), done = gst.complete && !gst.undecided.has(+src[1] - 1);
       paths.push(`<path d="M${x1},${y1} H${xm} V${y2} H${x2}" data-from="G:${src[0]}" data-to="${m.id}" class="gw ${done ? 'won' : ''}" style="--len:${len.toFixed(0)};--i:${i++}"/>`);
     });
     for (const src of [m.src_a, m.src_b]) {
@@ -630,9 +647,11 @@ function pickRow(m) {
     return `<button type="button" class="pick__t ${won ? 'is-win' : ''} ${lost ? 'is-lose' : ''}" data-win="${esc(m.id)}" data-side="${i}" aria-pressed="${!!won}" ${busy ? 'disabled' : ''}><span>${esc(s.name)}</span>${won ? TICK : ''}</button>`;
   };
   const stray = !w && (x.status === 'live' || x.score);
+  const waits = ko && [m.src_a, m.src_b].filter((src, i) => !(i ? x.b : x.a) && groupTie(m.seg, src)).map(src => `group ${src[0]}`);
   return `<article class="pick ${w ? 'is-done' : ''}">
     <div class="pick__meta"><b>${hm(m.start)}</b><span>Court ${m.court}</span><span>${esc(code(m))}, ${esc(label(m))}</span>${busy ? '<span class="pick__busy">Saving</span>' : ''}</div>
     <div class="pick__teams">${team(A, 0)}<span class="pick__v">v</span>${team(B, 1)}</div>
+    ${waits && waits.length ? `<p class="picks__note">${[...new Set(waits)].join(' and ')} finished with teams level on points. Once the committee decides, open <b>Set teams by hand</b> below and enter the team for this place.</p>` : ''}
     ${w || stray || ko ? `<div class="pick__foot">
       ${w || stray ? `<button type="button" class="pick__link" data-clear="${esc(m.id)}" ${busy ? 'disabled' : ''}>Clear result</button>` : ''}
       ${ko ? `<details class="pick__set"><summary>Set teams by hand</summary>
