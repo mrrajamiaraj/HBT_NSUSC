@@ -1,5 +1,5 @@
-import { SEED } from './data.js?v=20261214100405';
-import { API_URL, REFRESH_SECONDS } from './config.js?v=20261214100405';
+import { SEED } from './data.js?v=20261214102318';
+import { API_URL, REFRESH_SECONDS } from './config.js?v=20261214102318';
 
 /* ================================================================ state */
 const EVENT_DATE = '2026-12-14';
@@ -60,6 +60,13 @@ const ICON = {
   court: '<svg viewBox="0 0 48 48"><rect x="5" y="12" width="38" height="24"/><line x1="24" y1="12" x2="24" y2="36"/><line x1="16" y1="12" x2="16" y2="36"/><line x1="32" y1="12" x2="32" y2="36"/><line x1="5" y1="24" x2="16" y2="24"/><line x1="32" y1="24" x2="43" y2="24"/></svg>',
   clock: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="17"/><polyline points="24,13 24,24 32,29"/></svg>',
 };
+
+/* search: match code, team names and player names */
+function hits(m, q) {
+  if (!q) return true;
+  if (norm(m.id).includes(q) || norm(code(m)).includes(q)) return true;
+  return sides(m).some(n => { if (!n) return false; if (norm(n).includes(q)) return true; const t = teamOf(n); return !!t && (norm(t.p1).includes(q) || norm(t.p2).includes(q)); });
+}
 
 /* ================================================ standings and bracket */
 const groupMatches = (seg, g) => MATCHES.filter(m => m.seg === seg && m.stage === 'group' && m.group === g);
@@ -322,10 +329,10 @@ function rulerPart() {
 }
 
 /* ============================================================ fixtures */
-function fixtures() {
+function fixturesList() {
   const q = norm(state.query);
   const list = MATCHES.filter(m => state.fixSeg === 'all' || m.seg === state.fixSeg)
-    .filter(m => !q || sides(m).some(s => s && norm(s).includes(q)) || norm(m.id).includes(q))
+    .filter(m => hits(m, q))
     .sort((x, y) => x.start - y.start || x.court - y.court);
   const sessions = [['morning', 'Morning', 600, 840, 'All three courts, men’s groups.'], ['afternoon', 'Afternoon', 840, 1080, 'Men’s groups end at 4:00 PM, then the Round of 16. Court 3 is the women’s court.'], ['finals', 'Finals', 1080, 1440, 'Semi-finals and finals are best of 3.']];
   let n = 0;
@@ -335,11 +342,13 @@ function fixtures() {
     return `<section class="session" id="s-${id}"><div class="session__head"><h2 class="h2">${name}</h2><span class="session__count">${ms.length}</span><p class="note">${hm(a)} to ${hm(Math.min(b, LAST_END))}. ${esc(note)}</p></div><div class="list">${ms.map(m => row(m, n++)).join('')}</div></section>`;
   }).join('');
   const jump = `<nav class="jump" aria-label="Jump to session">${sessions.map(([id, name]) => `<a href="#s-${id}" data-jump="s-${id}">${name}</a>`).join('')}</nav>`;
+  return `${jump}${body || `<p class="empty">No matches for \u201c${esc(state.query)}\u201d. Check the spelling, or clear the search to see every match.</p>`}`;
+}
+function fixtures() {
   return `<div class="wrap page">
     ${head('Fixtures', 'Every match of the day in order. Tap a match for teams, players and scores. One-set matches are planned at 20 minutes each, including the changeover.',
-      `${segButtons(state.fixSeg, true, 'fixseg')}<label class="vh" for="fq">Find a team</label><input id="fq" class="search" type="search" enterkeyhint="search" placeholder="Find a team" value="${esc(state.query)}" autocomplete="off">`)}
-    ${jump}
-    ${body || `<p class="empty">No matches for “${esc(state.query)}”. Check the spelling, or clear the search to see every match.</p>`}
+      `${segButtons(state.fixSeg, true, 'fixseg')}<label class="vh" for="fq">Find a team or player</label><input id="fq" class="search" type="search" enterkeyhint="search" placeholder="Find a team or player" value="${esc(state.query)}" autocomplete="off">`)}
+    <div data-part="fixlist">${fixturesList()}</div>
   </div>`;
 }
 
@@ -450,7 +459,7 @@ function drawWires(animate) {
 }
 
 /* =============================================================== teams */
-function teamsPage() {
+function teamsList() {
   const seg = state.seg, q = norm(state.teamQuery);
   const gs = seg === 'M' ? 'ABCDEFGH'.split('') : ['A', 'B'];
   const firstOf = name => MATCHES.filter(m => m.stage === 'group' && (m.a === name || m.b === name)).sort((x, y) => x.start - y.start)[0];
@@ -466,10 +475,14 @@ function teamsPage() {
     }).join('');
     return `<section class="tgroup"><div class="tgroup__head"><div class="plate ${seg === 'W' ? 'plate--w' : ''}"><span>${g}</span></div><h2 class="h3">Group ${g}</h2></div>${rows}</section>`;
   }).join('');
+  return blocks || `<p class="empty">No team or player matches \u201c${esc(state.teamQuery)}\u201d. Check the spelling, or clear the search.</p>`;
+}
+function teamsPage() {
+  const seg = state.seg;
   return `<div class="wrap page">
     ${head('Teams', `${seg === 'M' ? '32 male doubles teams' : '8 female doubles teams'} in draw order. GM marks a general member team, PM a probationary member team. Tap a team for its matches.`,
       `${segButtons(seg, false)}<label class="vh" for="tq">Find a team or player</label><input id="tq" class="search" type="search" enterkeyhint="search" placeholder="Find a team or player" value="${esc(state.teamQuery)}" autocomplete="off">`)}
-    <div class="tgroups">${blocks || `<p class="empty">No team or player matches \u201c${esc(state.teamQuery)}\u201d. Check the spelling, or clear the search.</p>`}</div>
+    <div class="tgroups" data-part="teamlist">${teamsList()}</div>
   </div>`;
 }
 
@@ -582,21 +595,29 @@ function adminPage() {
     return `<div class="wrap page">${head('Organiser panel', 'Log in to record match winners.')}
       <div class="card" style="max-width:420px"><button class="btn" type="button" data-login>Log in</button></div></div>`;
   }
-  const f = state.admin.filter, sg = state.admin.seg, q = norm(state.admin.q);
-  let list = [...MATCHES].sort((x, y) => x.start - y.start || x.court - y.court);
-  if (f === 'next') list = list.filter(m => status(m) !== 'done');
-  if (f === 'done') list = list.filter(m => status(m) === 'done').reverse();
-  if (sg !== 'all') list = list.filter(m => m.seg === sg);
-  if (q) list = list.filter(m => norm(m.id).includes(q) || sides(m).some(s => s && norm(s).includes(q)));
+  const f = state.admin.filter, sg = state.admin.seg;
   const done = MATCHES.filter(m => status(m) === 'done').length;
   const seg = (attr, cur, opts, labelTxt) => `<div class="seg" role="group" aria-label="${labelTxt}"><span class="seg__thumb" aria-hidden="true"></span>${opts.map(([k, l]) => `<button type="button" data-${attr}="${k}" aria-pressed="${cur === k}">${l}</button>`).join('')}</div>`;
   return `<div class="wrap page">
     ${head('Organiser panel', `Tap the team that won, check the confirmation, then confirm. The result reaches the public site within ${REFRESH_SECONDS} seconds, and knockout places fill in by themselves. ${done} of ${MATCHES.length} matches have a winner.`, '<button class="btn btn--ghost" type="button" id="logout">Log out</button>')}
     <div class="admin-bar">${seg('afilter', f, [['next', 'To play'], ['done', 'Finished'], ['all', 'All']], 'Show')}${seg('aseg', sg, [['all', 'Both'], ['M', 'Male'], ['W', 'Female']], 'Segment')}
-      <input class="search" id="aq" type="search" enterkeyhint="search" placeholder="Find a team or match" value="${esc(state.admin.q)}" aria-label="Find a team or match"></div>
+      <input class="search search--wide" id="aq" type="search" enterkeyhint="search" placeholder="Find a team, player or match" value="${esc(state.admin.q)}" aria-label="Find a team, player or match" autocomplete="off"></div>
     <datalist id="teamlist">${state.teams.map(t => `<option value="${esc(t.name)}">`).join('')}</datalist>
-    <div class="picks">${list.map(pickRow).join('') || `<p class="empty">${f === 'done' ? 'No winners recorded yet.' : f === 'next' ? 'Every match has a winner.' : 'No match matches that search.'}</p>`}</div>
+    <div class="picks" data-part="picklist">${adminList()}</div>
   </div>`;
+}
+function adminList() {
+  const f = state.admin.filter, sg = state.admin.seg, q = norm(state.admin.q);
+  let list = [...MATCHES].sort((x, y) => x.start - y.start || x.court - y.court);
+  if (sg !== 'all') list = list.filter(m => m.seg === sg);
+  if (q) {
+    list = list.filter(m => hits(m, q));
+    const open = list.filter(m => status(m) !== 'done').length;
+    return `<p class="picks__note">${list.length ? `${list.length} ${list.length === 1 ? 'match' : 'matches'} for \u201c${esc(state.admin.q)}\u201d, ${open} still to play. Finished ones are included.` : `No match, team or player matches \u201c${esc(state.admin.q)}\u201d. Check the spelling.`}</p>${list.map(pickRow).join('')}`;
+  }
+  if (f === 'next') list = list.filter(m => status(m) !== 'done');
+  if (f === 'done') list = list.filter(m => status(m) === 'done').reverse();
+  return list.map(pickRow).join('') || `<p class="empty">${f === 'done' ? 'No winners recorded yet.' : 'Every match has a winner.'}</p>`;
 }
 function pickRow(m) {
   const x = r(m.id), ko = m.stage !== 'group';
@@ -705,6 +726,8 @@ function refresh() {
   }
   if (!document.getElementById('modal').hidden) return;
   if (page === 'admin' && (document.querySelector('[data-editing]') || state.pending.size)) return;
+  const typing = SEARCH[document.activeElement?.id];
+  if (typing) { updatePart(typing[1], typing[2]); return; }
   render();
 }
 const seen = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('is-in'); seen.unobserve(e.target); } }), { threshold: 0.35 });
@@ -823,11 +846,16 @@ document.addEventListener('keydown', e => {
   if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
+const SEARCH = { fq: ['query', 'fixlist', () => fixturesList()], tq: ['teamQuery', 'teamlist', () => teamsList()], aq: [null, 'picklist', () => adminList()] };
+function updatePart(name, fn) { const el = document.querySelector(`[data-part="${name}"]`); if (el) { el.innerHTML = fn(); watch(); } }
+let searchTimer = 0;
 document.addEventListener('input', e => {
-  if (e.target.id === 'fq') { state.query = e.target.value; render(); }
-  if (e.target.id === 'tq') { state.teamQuery = e.target.value; render(); }
-  if (e.target.id === 'aq') { state.admin.q = e.target.value; render(); }
+  const cfg = SEARCH[e.target.id]; if (!cfg) return;
+  if (cfg[0]) state[cfg[0]] = e.target.value; else state.admin.q = e.target.value;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => updatePart(cfg[1], cfg[2]), 120);
 });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && SEARCH[e.target.id]) e.target.blur(); });
 document.addEventListener('focusin', e => { const f = e.target.closest('form.ed'); if (f) f.setAttribute('data-editing', ''); });
 document.addEventListener('focusout', e => { const f = e.target.closest('form.ed'); if (f && !f.contains(e.relatedTarget)) f.removeAttribute('data-editing'); });
 document.addEventListener('mouseover', e => {

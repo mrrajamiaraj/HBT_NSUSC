@@ -501,6 +501,9 @@ body:not([data-page]) .foot { visibility: hidden; }
 body:has(#modal:not([hidden])) #toasts { visibility: hidden; }
 .adminbtn__more { white-space: pre; }
 @media (max-width: 419px) { .adminbtn__more { display: none; } }
+.search--wide { width: min(100%, 340px); }
+@media (max-width: 599px) { .search--wide { width: 100%; } }
+.picks__note { margin: 6px 0 4px; padding: 10px 12px; background: var(--ink-2); border-left: 3px solid var(--shuttle); font: 600 15px/1.35 var(--cond); color: var(--soft); }
 .toast--act { display: flex; align-items: center; justify-content: space-between; gap: 14px; pointer-events: auto; }
 .toast__btn { flex: none; min-height: 40px; padding: 0 14px; background: var(--ink); color: var(--line); border: 0; font: 800 15px/1 var(--cond); }
 .admin-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 4px 0 8px; }
