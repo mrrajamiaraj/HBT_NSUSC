@@ -491,6 +491,16 @@ body:not([data-page]) .foot { visibility: hidden; }
   .pick__v { justify-self: center; }
   .pick__t + .pick__v + .pick__t { flex-direction: row; text-align: left; }
 }
+.confirm__vs { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; margin: 14px 0 6px; font: 800 19px/1.15 var(--cond); text-transform: uppercase; overflow-wrap: anywhere; }
+.confirm__vs span { padding: 12px; background: var(--court); border: 1px solid var(--line-mid); }
+.confirm__vs span.is-win { background: var(--shuttle); border-color: var(--shuttle); color: var(--ink); }
+.confirm__vs .v { padding: 0; background: none; border: 0; color: var(--muted); font-size: 14px; text-transform: none; }
+.confirm__btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.confirm__btns .btn { min-height: 48px; flex: 1 1 auto; }
+/* a confirmation always has the screen to itself */
+body:has(#modal:not([hidden])) #toasts { visibility: hidden; }
+.adminbtn__more { white-space: pre; }
+@media (max-width: 419px) { .adminbtn__more { display: none; } }
 .toast--act { display: flex; align-items: center; justify-content: space-between; gap: 14px; pointer-events: auto; }
 .toast__btn { flex: none; min-height: 40px; padding: 0 14px; background: var(--ink); color: var(--line); border: 0; font: 800 15px/1 var(--cond); }
 .admin-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 4px 0 8px; }

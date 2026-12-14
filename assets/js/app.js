@@ -1,5 +1,5 @@
-import { SEED } from './data.js?v=20261214085927';
-import { API_URL, REFRESH_SECONDS } from './config.js?v=20261214085927';
+import { SEED } from './data.js?v=20261214092334';
+import { API_URL, REFRESH_SECONDS } from './config.js?v=20261214092334';
 
 /* ================================================================ state */
 const EVENT_DATE = '2026-12-14';
@@ -568,7 +568,7 @@ function adminPage() {
   const done = MATCHES.filter(m => status(m) === 'done').length;
   const seg = (attr, cur, opts, labelTxt) => `<div class="seg" role="group" aria-label="${labelTxt}"><span class="seg__thumb" aria-hidden="true"></span>${opts.map(([k, l]) => `<button type="button" data-${attr}="${k}" aria-pressed="${cur === k}">${l}</button>`).join('')}</div>`;
   return `<div class="wrap page">
-    ${head('Organiser panel', `Tap the team that won. The result reaches the public site within ${REFRESH_SECONDS} seconds, and knockout places fill in by themselves. ${done} of ${MATCHES.length} matches have a winner.`, '<button class="btn btn--ghost" type="button" id="logout">Log out</button>')}
+    ${head('Organiser panel', `Tap the team that won, check the confirmation, then confirm. The result reaches the public site within ${REFRESH_SECONDS} seconds, and knockout places fill in by themselves. ${done} of ${MATCHES.length} matches have a winner.`, '<button class="btn btn--ghost" type="button" id="logout">Log out</button>')}
     <div class="admin-bar">${seg('afilter', f, [['next', 'To play'], ['done', 'Finished'], ['all', 'All']], 'Show')}${seg('aseg', sg, [['all', 'Both'], ['M', 'Male'], ['W', 'Female']], 'Segment')}
       <input class="search" id="aq" type="search" enterkeyhint="search" placeholder="Find a team or match" value="${esc(state.admin.q)}" aria-label="Find a team or match"></div>
     <datalist id="teamlist">${state.teams.map(t => `<option value="${esc(t.name)}">`).join('')}</datalist>
@@ -617,22 +617,29 @@ async function commit(id, next, okMsg) {
   render();
   toast(okMsg, false, { label: 'Undo', run: () => commit(id, before, `${code(BY_ID.get(id))}: change undone`) });
 }
+let confirmOpenedAt = 0;
+function confirmBox(m, title, bodyHtml, yesAttrs, yesLabel, noLabel) {
+  openModal(`<p class="mk">${esc(code(m))}, ${hm(m.start)}, court ${m.court}</p><h2 class="mh" id="modaltitle">${title}</h2>${bodyHtml}
+    <div class="confirm__btns"><button class="btn" type="button" ${yesAttrs}>${yesLabel}</button><button class="btn btn--ghost" type="button" data-close autofocus>${noLabel}</button></div>`);
+  confirmOpenedAt = performance.now();
+}
 function pickWinner(id, side) {
-  const m = BY_ID.get(id), name = sides(m)[side], cur = winnerOf(id);
+  const m = BY_ID.get(id), [A, B] = sides(m), name = side ? B : A, other = side ? A : B, cur = winnerOf(id);
   if (!name) return;
   if (cur && norm(cur) === norm(name)) { toast(`${name} is already the winner of ${code(m)}.`); return; }
-  const next = { ...r(id), winner: name, status: 'done' };
-  if (cur) {
-    openModal(`<p class="mk">Change result</p><h2 class="mh" id="modaltitle">${esc(code(m))}</h2>
-      <p>${esc(cur)} is recorded as the winner. Make <b style="color:var(--shuttle)">${esc(name)}</b> the winner instead?</p>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn" type="button" data-confirm-win="${esc(id)}" data-side="${side}" autofocus>Yes, ${esc(name)} won</button><button class="btn btn--ghost" type="button" data-close>Keep ${esc(cur)}</button></div>`);
-    return;
-  }
-  commit(id, next, `${code(m)}: ${name} won`);
+  const vs = `<div class="confirm__vs"><span class="is-win">${esc(name)}</span><span class="v">beat</span><span>${esc(other || '')}</span></div>`;
+  confirmBox(m, cur ? 'Change the winner?' : 'Confirm the winner',
+    `${vs}<p>${cur ? `${esc(cur)} is recorded as the winner now. ` : ''}Check the scoresheet before you confirm. This shows on the public site straight away.</p>`,
+    `data-confirm-win="${esc(id)}" data-side="${side}"`, `Yes, ${esc(name)} won`, 'Cancel');
+}
+function askClear(id) {
+  const m = BY_ID.get(id), w = winnerOf(id);
+  confirmBox(m, 'Clear this result?', `<p>${w ? `${esc(w)} will no longer be the winner, and ` : 'The match '}goes back to not played. Knockout places that depend on it will empty again.</p>`,
+    `data-confirm-clear="${esc(id)}"`, 'Yes, clear it', 'Keep it');
 }
 function updateAdminBtn() {
   const b = document.getElementById('adminbtn'), l = document.getElementById('adminlabel');
-  b.classList.toggle('is-in', signedIn()); l.textContent = signedIn() ? 'Admin panel' : 'Admin';
+  b.classList.toggle('is-in', signedIn()); l.innerHTML = signedIn() ? 'Admin<span class="adminbtn__more"> panel</span>' : 'Admin';
 }
 
 /* =============================================================== router */
@@ -765,9 +772,11 @@ document.addEventListener('click', e => {
   const t = e.target;
   if (t.closest('[data-close]')) { closeModal(); return; }
   const cw = t.closest('[data-confirm-win]');
-  if (cw) { const id = cw.dataset.confirmWin, m = BY_ID.get(id), name = sides(m)[+cw.dataset.side]; closeModal(); commit(id, { ...r(id), winner: name, status: 'done' }, `${code(m)}: ${name} won`); return; }
+  const tooSoon = () => performance.now() - confirmOpenedAt < 400;
+  if (cw) { if (tooSoon()) return; const id = cw.dataset.confirmWin, m = BY_ID.get(id), name = sides(m)[+cw.dataset.side]; closeModal(); commit(id, { ...r(id), winner: name, status: 'done' }, `${code(m)}: ${name} won`); return; }
   const pw = t.closest('[data-win]'); if (pw) { pickWinner(pw.dataset.win, +pw.dataset.side); return; }
-  const cl = t.closest('[data-clear]'); if (cl) { const id = cl.dataset.clear; commit(id, { ...r(id), winner: '', status: 'scheduled', score: '' }, `${code(BY_ID.get(id))}: result cleared`); return; }
+  const cc = t.closest('[data-confirm-clear]'); if (cc) { if (tooSoon()) return; const id = cc.dataset.confirmClear; closeModal(); commit(id, { ...r(id), winner: '', status: 'scheduled', score: '' }, `${code(BY_ID.get(id))}: result cleared`); return; }
+  const cl = t.closest('[data-clear]'); if (cl) { askClear(cl.dataset.clear); return; }
   const as = t.closest('[data-aseg]'); if (as) { state.admin.seg = as.dataset.aseg; render(); return; }
   const mt = t.closest('[data-match]'); if (mt) { matchModal(mt.dataset.match); return; }
   const tm = t.closest('[data-team]'); if (tm) { teamModal(tm.dataset.team); return; }
