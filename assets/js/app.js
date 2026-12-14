@@ -1,5 +1,5 @@
-import { SEED } from './data.js?v=20261214042418';
-import { API_URL, REFRESH_SECONDS } from './config.js?v=20261214042418';
+import { SEED } from './data.js?v=20261214085524';
+import { API_URL, REFRESH_SECONDS } from './config.js?v=20261214085524';
 
 /* ================================================================ state */
 const EVENT_DATE = '2026-12-14';
@@ -15,7 +15,7 @@ const state = {
   connected: false, error: false, updated: null, lastPayload: '',
   seg: read('hbt.seg') || 'M',
   fixSeg: 'all', query: '', teamQuery: '',
-  admin: { token: readSession('hbt.tok'), legacyPass: null, filter: 'next', q: '' },
+  admin: { token: readSession('hbt.tok'), legacyPass: null, filter: 'next', seg: 'all', q: '' },
   pending: new Map(),
 };
 
@@ -536,87 +536,63 @@ function loginModal() {
 }
 
 /* ============================================================== toasts */
-function toast(msg, err) {
-  const el = document.createElement('div'); el.className = `toast ${err ? 'toast--err' : ''}`; el.textContent = msg;
+function toast(msg, err, action) {
+  const el = document.createElement('div'); el.className = `toast ${err ? 'toast--err' : ''} ${action ? 'toast--act' : ''}`;
+  const span = document.createElement('span'); span.textContent = msg; el.appendChild(span);
+  if (action) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'toast__btn'; b.textContent = action.label;
+    b.addEventListener('click', () => { action.run(); el.remove(); }); el.appendChild(b);
+  }
   document.getElementById('toasts').appendChild(el);
-  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 300); }, 2600);
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 300); }, action ? 7000 : 2600);
 }
 
 /* =============================================================== admin */
-function deskMatch(c) {
-  const ms = MATCHES.filter(m => m.court === c).sort((x, y) => x.start - y.start);
-  return ms.filter(m => status(m) === 'live').pop() || ms.find(m => status(m) === 'scheduled') || null;
-}
-function deskPart() {
-  return [1, 2, 3].map(c => {
-    const m = deskMatch(c);
-    if (!m) return `<div class="dk"><div class="dk__top"><span class="court__no">Court <b>${c}</b></span></div><p class="dk__sub">All matches on this court are finished.</p></div>`;
-    const st = status(m);
-    const [A, B] = [sideName(m, 0), sideName(m, 1)];
-    let sets = parseScore(r(m.id).score); if (!sets.length) sets = [[0, 0]];
-    const cur = sets[sets.length - 1];
-    const ready = !A.tbd && !B.tbd;
-    const off = st !== 'live' ? 'disabled' : '';
-    const side = (s, i) => `<div class="dk__side">${tnS(s)}<div class="dk__pts" data-dkpts="${m.id}-${i}">${cur[i]}</div>
-      <div class="dk__btns"><button type="button" data-dk="minus" data-id="${m.id}" data-side="${i}" aria-label="Take a point from ${esc(s.name)}" ${off}>−</button><button type="button" data-dk="plus" data-id="${m.id}" data-side="${i}" aria-label="Point to ${esc(s.name)}" ${off}>+1</button></div></div>`;
-    return `<div class="dk ${st === 'live' ? 'is-live' : ''}">
-      <div class="dk__top"><span class="court__no">Court <b>${c}</b></span><span class="dk__sub">${st === 'live' ? '<span class="pulse"></span>Live' : `Next, ${hm(m.start)}`}</span></div>
-      <div class="dk__sub">${esc(code(m))}, ${esc(label(m))}. ${m.bo3 ? 'Best of 3.' : 'One set to 21.'}</div>
-      <div class="dk__score">${side(A, 0)}${side(B, 1)}</div>
-      ${m.bo3 ? `<div class="dk__sets">${sets.map((s, i) => `<span class="${i === sets.length - 1 ? 'cur' : ''}">Set ${i + 1}: ${s[0]}–${s[1]}</span>`).join('')}</div>` : ''}
-      <div class="dk__act">${st !== 'live'
-        ? `<button class="btn" type="button" data-dk="start" data-id="${m.id}" ${ready ? '' : 'disabled title="Both teams must be known first"'}>Start match</button>`
-        : `${m.bo3 && sets.length < 3 ? `<button class="btn btn--ghost" type="button" data-dk="newset" data-id="${m.id}">Next set</button>` : ''}<button class="btn btn--green" type="button" data-dk="finish" data-id="${m.id}">Finish match</button>`}</div>
-      <div class="dk__save" data-dksave="${m.id}">${state.pending.has(m.id) ? 'Saving…' : ''}</div>
-    </div>`;
-  }).join('');
-}
+const TICK = '<svg class="pick__tick" viewBox="0 0 24 24" aria-hidden="true"><polyline points="4,12.5 9.5,18 20,6"/></svg>';
 function adminPage() {
-  if (!API_URL) return `<div class="wrap page">${head('Organiser panel', 'Score updates need the Google Sheet connection, which isn’t set up yet.')}</div>`;
+  if (!API_URL) return `<div class="wrap page">${head('Organiser panel', 'Results need the Google Sheet connection, which isn’t set up yet.')}</div>`;
   if (FRAMED) return `<div class="wrap page">${head('Organiser panel', 'For safety, the organiser panel only works when this site is opened directly, not inside another page.')}</div>`;
   if (!signedIn()) {
-    return `<div class="wrap page">${head('Organiser panel', 'Log in to update scores, match status and the bracket.')}
+    return `<div class="wrap page">${head('Organiser panel', 'Log in to record match winners.')}
       <div class="card" style="max-width:420px"><button class="btn" type="button" data-login>Log in</button></div></div>`;
   }
-  const f = state.admin.filter, q = norm(state.admin.q);
+  const f = state.admin.filter, sg = state.admin.seg, q = norm(state.admin.q);
   let list = [...MATCHES].sort((x, y) => x.start - y.start || x.court - y.court);
   if (f === 'next') list = list.filter(m => status(m) !== 'done');
-  else if (f === 'ko') list = list.filter(m => m.stage !== 'group');
-  else if (f === 'M' || f === 'W') list = list.filter(m => m.seg === f);
+  if (f === 'done') list = list.filter(m => status(m) === 'done').reverse();
+  if (sg !== 'all') list = list.filter(m => m.seg === sg);
   if (q) list = list.filter(m => norm(m.id).includes(q) || sides(m).some(s => s && norm(s).includes(q)));
-  const filters = [['next', 'Not finished'], ['all', 'All'], ['M', 'Male'], ['W', 'Female'], ['ko', 'Knockouts']];
+  const done = MATCHES.filter(m => status(m) === 'done').length;
+  const seg = (attr, cur, opts, labelTxt) => `<div class="seg" role="group" aria-label="${labelTxt}"><span class="seg__thumb" aria-hidden="true"></span>${opts.map(([k, l]) => `<button type="button" data-${attr}="${k}" aria-pressed="${cur === k}">${l}</button>`).join('')}</div>`;
   return `<div class="wrap page">
-    ${head('Organiser panel', `Changes reach the public site within ${REFRESH_SECONDS} seconds. Knockout names fill in by themselves from group results and winners.`, '<button class="btn btn--ghost" type="button" id="logout">Log out</button>')}
-    <h2 class="h2">Live desk</h2>
-    <p class="note" style="margin-top:-6px">Start the match on each court, tap +1 for every point, then finish it. Each tap saves to the sheet.</p>
-    <div class="desk" data-part="desk">${deskPart()}</div>
-    <h2 class="h2">All matches</h2>
-    <div class="admin-bar"><div class="seg" role="group" aria-label="Show"><span class="seg__thumb" aria-hidden="true"></span>${filters.map(([k, l]) => `<button type="button" data-afilter="${k}" aria-pressed="${f === k}">${l}</button>`).join('')}</div>
+    ${head('Organiser panel', `Tap the team that won. The result reaches the public site within ${REFRESH_SECONDS} seconds, and knockout places fill in by themselves. ${done} of ${MATCHES.length} matches have a winner.`, '<button class="btn btn--ghost" type="button" id="logout">Log out</button>')}
+    <div class="admin-bar">${seg('afilter', f, [['next', 'To play'], ['done', 'Finished'], ['all', 'All']], 'Show')}${seg('aseg', sg, [['all', 'Both'], ['M', 'Male'], ['W', 'Female']], 'Segment')}
       <input class="search" id="aq" type="search" enterkeyhint="search" placeholder="Find a team or match" value="${esc(state.admin.q)}" aria-label="Find a team or match"></div>
     <datalist id="teamlist">${state.teams.map(t => `<option value="${esc(t.name)}">`).join('')}</datalist>
-    <div class="list">${list.map(editor).join('') || '<p class="empty">Nothing to show for this filter.</p>'}</div>
+    <div class="picks">${list.map(pickRow).join('') || `<p class="empty">${f === 'done' ? 'No winners recorded yet.' : f === 'next' ? 'Every match has a winner.' : 'No match matches that search.'}</p>`}</div>
   </div>`;
 }
-function editor(m) {
-  const x = r(m.id); const [a, b] = sides(m); const ko = m.stage !== 'group';
-  const auto = i => ko ? (slot(m.seg, i ? m.src_b : m.src_a) || placeholder(i ? m.src_b : m.src_a)) : '';
-  const st = x.status || (x.winner ? 'done' : 'scheduled');
-  const winOpts = [a, b].filter(Boolean).map(n => `<option value="${esc(n)}" ${x.winner && norm(x.winner) === norm(n) ? 'selected' : ''}>${esc(n)}</option>`).join('');
-  return `<form class="ed" data-id="${esc(m.id)}">
-    <div class="ed__id">${esc(code(m))}<small>${hm(m.start)}, court ${m.court}<br>${esc(label(m))}</small></div>
-    <div class="ed__teams">${ko ? `<input class="input" name="a" list="teamlist" value="${esc(x.a || '')}" placeholder="${esc(auto(0))}" aria-label="${esc(code(m))} first team"><input class="input" name="b" list="teamlist" value="${esc(x.b || '')}" placeholder="${esc(auto(1))}" aria-label="${esc(code(m))} second team">` : `${tn(m.a)}<span class="note">v</span>${tn(m.b)}`}</div>
-    <div class="ed__ctrl"><input class="input" name="score" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(x.score || '')}" placeholder="${m.bo3 ? '21-18, 19-21, 21-15' : '21-18'}" aria-label="${esc(code(m))} score">
-      <select class="input" name="winner" aria-label="${esc(code(m))} winner"><option value="">No winner yet</option>${winOpts}</select>
-      <select class="input" name="status" aria-label="${esc(code(m))} status"><option value="scheduled" ${st === 'scheduled' ? 'selected' : ''}>Scheduled</option><option value="live" ${st === 'live' ? 'selected' : ''}>Live</option><option value="done" ${st === 'done' ? 'selected' : ''}>Finished</option></select></div>
-    <div class="ed__save"><button class="btn" type="submit">Save</button><span class="msg" role="status"></span></div>
-  </form>`;
-}
-const saveTimers = new Map();
-function queueSave(id, immediate) {
-  state.pending.set(id, true);
-  const mark = document.querySelector(`[data-dksave="${id}"]`); if (mark) mark.textContent = 'Saving…';
-  clearTimeout(saveTimers.get(id));
-  saveTimers.set(id, setTimeout(() => saveNow(id), immediate ? 0 : 700));
+function pickRow(m) {
+  const x = r(m.id), ko = m.stage !== 'group';
+  const [A, B] = [sideName(m, 0), sideName(m, 1)];
+  const w = winnerOf(m.id);
+  const busy = state.pending.has(m.id);
+  const team = (s, i) => {
+    if (s.tbd) return `<button type="button" class="pick__t" disabled>${esc(s.name)}</button>`;
+    const won = w && norm(w) === norm(s.name), lost = w && !won;
+    return `<button type="button" class="pick__t ${won ? 'is-win' : ''} ${lost ? 'is-lose' : ''}" data-win="${esc(m.id)}" data-side="${i}" aria-pressed="${!!won}" ${busy ? 'disabled' : ''}><span>${esc(s.name)}</span>${won ? TICK : ''}</button>`;
+  };
+  const stray = !w && (x.status === 'live' || x.score);
+  return `<article class="pick ${w ? 'is-done' : ''}">
+    <div class="pick__meta"><b>${hm(m.start)}</b><span>Court ${m.court}</span><span>${esc(code(m))}, ${esc(label(m))}</span>${busy ? '<span class="pick__busy">Saving</span>' : ''}</div>
+    <div class="pick__teams">${team(A, 0)}<span class="pick__v">v</span>${team(B, 1)}</div>
+    ${w || stray || ko ? `<div class="pick__foot">
+      ${w || stray ? `<button type="button" class="pick__link" data-clear="${esc(m.id)}" ${busy ? 'disabled' : ''}>Clear result</button>` : ''}
+      ${ko ? `<details class="pick__set"><summary>Set teams by hand</summary>
+        <form class="ed" data-id="${esc(m.id)}"><input class="input" name="a" list="teamlist" value="${esc(x.a || '')}" placeholder="${esc(sideName(m, 0).name)}" aria-label="${esc(code(m))} first team"><input class="input" name="b" list="teamlist" value="${esc(x.b || '')}" placeholder="${esc(sideName(m, 1).name)}" aria-label="${esc(code(m))} second team"><button class="btn" type="submit">Save teams</button></form>
+        <p class="note">Only needed if a group finishes level and the places must be set by the referee. Leave blank to fill in from results.</p></details>` : ''}
+    </div>` : ''}
+  </article>`;
 }
 async function saveNow(id) {
   const x = r(id), m = BY_ID.get(id);
@@ -624,30 +600,32 @@ async function saveNow(id) {
   if (m.stage !== 'group') { body.a = x.a || ''; body.b = x.b || ''; }
   try {
     const out = await post(body);
-    if (out.ok) { state.pending.delete(id); const mark = document.querySelector(`[data-dksave="${id}"]`); if (mark) mark.textContent = 'Saved'; }
-    else if (out.error === 'auth') { state.pending.delete(id); signOut('Your sign-in has expired. Log in again to keep saving.'); render(); }
-    else { toast(out.error || 'Not saved. Try again.', true); state.pending.delete(id); }
-  } catch { toast('Not saved: no connection to the sheet. Retrying.', true); setTimeout(() => saveNow(id), 4000); }
+    if (out.ok) { state.pending.delete(id); return true; }
+    state.pending.delete(id);
+    if (out.error === 'auth') { signOut('Your sign-in has expired. Log in again to keep saving.'); render(); return false; }
+    toast(out.error || 'Not saved. Try again.', true); return false;
+  } catch { state.pending.delete(id); toast('Not saved: no connection to the sheet. Check the internet and tap again.', true); return false; }
 }
-function deskAction(act, id, side) {
-  const m = BY_ID.get(id); const x = { ...r(id) };
-  let sets = parseScore(x.score); if (!sets.length) sets = [[0, 0]];
-  const [A, B] = sides(m);
-  if (act === 'start') { x.status = 'live'; if (!x.score) x.score = '0-0'; toast(`${code(m)} started on court ${m.court}`); }
-  if (act === 'plus' || act === 'minus') { const cur = sets[sets.length - 1]; cur[side] = Math.max(0, cur[side] + (act === 'plus' ? 1 : -1)); x.score = fmtScore(sets); }
-  if (act === 'newset') { sets.push([0, 0]); x.score = fmtScore(sets); }
-  if (act === 'finish') {
-    let wa = 0, wb = 0; sets.forEach(([p, q]) => { if (p > q) wa++; else if (q > p) wb++; });
-    if (wa === wb) { toast('The score is level. Add the deciding points first.', true); return; }
-    const w = wa > wb ? A : B;
-    openModal(`<p class="mk">Confirm result</p><h2 class="mh" id="modaltitle">Finish ${esc(code(m))}?</h2><p><b style="color:var(--shuttle)">${esc(w)}</b> win ${esc(fmtScore(sets))}.</p>
-      <div style="display:flex;gap:10px;margin-top:16px"><button class="btn btn--green" type="button" data-confirm-finish="${esc(id)}" data-w="${esc(w)}" autofocus>Finish match</button><button class="btn btn--ghost" type="button" data-close>Keep playing</button></div>`);
+async function commit(id, next, okMsg) {
+  const before = { ...r(id) };
+  state.res[id] = next; state.pending.set(id, true); render();
+  const ok = await saveNow(id);
+  if (!ok) { state.res[id] = before; render(); return; }
+  render();
+  toast(okMsg, false, { label: 'Undo', run: () => commit(id, before, `${code(BY_ID.get(id))}: change undone`) });
+}
+function pickWinner(id, side) {
+  const m = BY_ID.get(id), name = sides(m)[side], cur = winnerOf(id);
+  if (!name) return;
+  if (cur && norm(cur) === norm(name)) { toast(`${name} is already the winner of ${code(m)}.`); return; }
+  const next = { ...r(id), winner: name, status: 'done' };
+  if (cur) {
+    openModal(`<p class="mk">Change result</p><h2 class="mh" id="modaltitle">${esc(code(m))}</h2>
+      <p>${esc(cur)} is recorded as the winner. Make <b style="color:var(--shuttle)">${esc(name)}</b> the winner instead?</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn" type="button" data-confirm-win="${esc(id)}" data-side="${side}" autofocus>Yes, ${esc(name)} won</button><button class="btn btn--ghost" type="button" data-close>Keep ${esc(cur)}</button></div>`);
     return;
   }
-  state.res[id] = x;
-  queueSave(id);
-  const desk = document.querySelector('[data-part="desk"]');
-  if (desk) { desk.innerHTML = deskPart(); if (act === 'plus') desk.querySelector(`[data-dkpts="${id}-${side}"]`)?.classList.add('bump'); }
+  commit(id, next, `${code(m)}: ${name} won`);
 }
 function updateAdminBtn() {
   const b = document.getElementById('adminbtn'), l = document.getElementById('adminlabel');
@@ -744,16 +722,12 @@ function tickCount() {
 document.addEventListener('click', e => {
   const t = e.target;
   if (t.closest('[data-close]')) { closeModal(); return; }
-  const fin = t.closest('[data-confirm-finish]');
-  if (fin) {
-    const id = fin.dataset.confirmFinish;
-    state.res[id] = { ...r(id), winner: fin.dataset.w, status: 'done' };
-    closeModal(); queueSave(id, true); toast(`${code(BY_ID.get(id))} finished: ${fin.dataset.w} win`);
-    const desk = document.querySelector('[data-part="desk"]'); if (desk) desk.innerHTML = deskPart();
-    return;
-  }
-  const dk = t.closest('[data-dk]'); if (dk) { deskAction(dk.dataset.dk, dk.dataset.id, +dk.dataset.side); return; }
-  const mt = t.closest('[data-match]'); if (mt && !t.closest('form.ed')) { matchModal(mt.dataset.match); return; }
+  const cw = t.closest('[data-confirm-win]');
+  if (cw) { const id = cw.dataset.confirmWin, m = BY_ID.get(id), name = sides(m)[+cw.dataset.side]; closeModal(); commit(id, { ...r(id), winner: name, status: 'done' }, `${code(m)}: ${name} won`); return; }
+  const pw = t.closest('[data-win]'); if (pw) { pickWinner(pw.dataset.win, +pw.dataset.side); return; }
+  const cl = t.closest('[data-clear]'); if (cl) { const id = cl.dataset.clear; commit(id, { ...r(id), winner: '', status: 'scheduled', score: '' }, `${code(BY_ID.get(id))}: result cleared`); return; }
+  const as = t.closest('[data-aseg]'); if (as) { state.admin.seg = as.dataset.aseg; render(); return; }
+  const mt = t.closest('[data-match]'); if (mt) { matchModal(mt.dataset.match); return; }
   const tm = t.closest('[data-team]'); if (tm) { teamModal(tm.dataset.team); return; }
   if (t.closest('#adminbtn') || t.closest('[data-login]')) { if (signedIn()) location.hash = '#/admin'; else loginModal(); return; }
   const s = t.closest('[data-seg]'); if (s) { state.seg = s.dataset.seg; write('hbt.seg', state.seg); lastPage = null; render(); return; }
@@ -806,18 +780,12 @@ document.addEventListener('submit', async e => {
   }
   const form = e.target.closest('form.ed'); if (!form) return;
   e.preventDefault();
-  const id = form.dataset.id, fd = new FormData(form);
-  let st = fd.get('status'); const winner = fd.get('winner') || '';
-  if (winner && st === 'scheduled') st = 'done';
-  const x = { ...r(id), score: (fd.get('score') || '').trim(), winner, status: st };
-  if (fd.has('a')) { x.a = (fd.get('a') || '').trim(); x.b = (fd.get('b') || '').trim(); }
-  state.res[id] = x;
-  const btn = form.querySelector('button'), msg = form.querySelector('.msg');
-  btn.disabled = true; msg.className = 'msg'; msg.textContent = 'Saving';
-  state.pending.set(id, true);
-  await saveNow(id);
-  btn.disabled = false;
-  if (!state.pending.has(id) && signedIn()) { msg.className = 'msg msg--ok'; msg.textContent = 'Saved'; form.removeAttribute('data-editing'); toast(`${code(BY_ID.get(id))} saved`); setTimeout(() => refresh(), 700); }
+  const id = form.dataset.id, fd = new FormData(form), m = BY_ID.get(id);
+  const next = { ...r(id), a: (fd.get('a') || '').trim(), b: (fd.get('b') || '').trim() };
+  const known = n => !n || state.teams.some(t => norm(t.name) === norm(n));
+  if (!known(next.a) || !known(next.b)) { toast('Pick team names from the list so they match the sheet exactly.', true); return; }
+  form.removeAttribute('data-editing');
+  commit(id, next, `${code(m)}: teams saved`);
 });
 window.addEventListener('online', () => { setSync(); load(); });
 window.addEventListener('offline', setSync);
