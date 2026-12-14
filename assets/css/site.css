@@ -517,6 +517,95 @@ body:not([data-page]) .foot { visibility: hidden; }
   .vs__mid { justify-self: start; }
 }
 
+/* ================= graphic system: court surfaces, photo headers, net, flight ================= */
+:root { --court-deep: #08302b; --court-line: rgba(238, 241, 234, .2); --lines-faint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1340 610' fill='none' stroke='%23eef1ea' stroke-opacity='.07' stroke-width='4'%3E%3Crect x='2' y='2' width='1336' height='606'/%3E%3Cline x1='2' y1='48' x2='1338' y2='48'/%3E%3Cline x1='2' y1='562' x2='1338' y2='562'/%3E%3Cline x1='78' y1='2' x2='78' y2='608'/%3E%3Cline x1='1262' y1='2' x2='1262' y2='608'/%3E%3Cline x1='472' y1='2' x2='472' y2='608'/%3E%3Cline x1='868' y1='2' x2='868' y2='608'/%3E%3Cline x1='2' y1='305' x2='472' y2='305'/%3E%3Cline x1='868' y1='305' x2='1338' y2='305'/%3E%3Cline x1='670' y1='0' x2='670' y2='610' stroke-dasharray='10 10'/%3E%3C/svg%3E"); --lines: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1340 610' fill='none' stroke='%23eef1ea' stroke-opacity='.13' stroke-width='4'%3E%3Crect x='2' y='2' width='1336' height='606'/%3E%3Cline x1='2' y1='48' x2='1338' y2='48'/%3E%3Cline x1='2' y1='562' x2='1338' y2='562'/%3E%3Cline x1='78' y1='2' x2='78' y2='608'/%3E%3Cline x1='1262' y1='2' x2='1262' y2='608'/%3E%3Cline x1='472' y1='2' x2='472' y2='608'/%3E%3Cline x1='868' y1='2' x2='868' y2='608'/%3E%3Cline x1='2' y1='305' x2='472' y2='305'/%3E%3Cline x1='868' y1='305' x2='1338' y2='305'/%3E%3Cline x1='670' y1='0' x2='670' y2='610' stroke-dasharray='10 10'/%3E%3C/svg%3E"); }
+#view { overflow-x: clip; }
+
+/* full-width bands drawn behind a section without changing its width */
+.band { position: relative; isolation: isolate; padding-block: clamp(34px, 6vw, 60px); margin-top: 0; }
+.page > .band:first-child { margin-top: calc(-1 * clamp(24px, 4vw, 44px)); }
+.band::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 100vw; transform: translateX(-50%); z-index: -1; }
+.band--court::before { background: var(--lines) center / max(1500px, 120%) auto no-repeat, radial-gradient(120% 90% at 50% 0%, #0d4a42 0%, var(--court-deep) 62%); }
+.band--court .court__floor { background: #0a2622; box-shadow: inset 0 0 0 1px rgba(238, 241, 234, .08); }
+.band--court .note { color: #a8c3bd; }
+
+/* inner pages open on a cropped, darkened frame of the tournament photograph */
+.phead { position: relative; isolation: isolate; margin-top: calc(-1 * clamp(24px, 4vw, 44px)); padding: clamp(34px, 6vw, 70px) 0 clamp(22px, 3vw, 32px); }
+.phead::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 100vw; transform: translateX(-50%); z-index: -1;
+  background: linear-gradient(0deg, var(--ink) 0%, rgba(16, 19, 20, 0) 55%), linear-gradient(90deg, rgba(16, 19, 20, .97) 0%, rgba(16, 19, 20, .86) 42%, rgba(16, 19, 20, .3) 100%), url(../img/hero-1024.webp) var(--pos, 78% 42%) / cover no-repeat; }
+.phead::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: repeating-linear-gradient(90deg, var(--shuttle) 0 8px, transparent 8px 14px); transform-origin: left; }
+.is-entering .phead::after { animation: grow var(--d-5) var(--ease-io) both .2s; }
+@keyframes grow { from { transform: scaleX(0); } }
+body[data-page="fixtures"] .phead { --pos: 88% 30%; }
+body[data-page="groups"] .phead { --pos: 60% 55%; }
+body[data-page="bracket"] .phead { --pos: 72% 20%; }
+body[data-page="teams"] .phead { --pos: 95% 60%; }
+body[data-page="rules"] .phead { --pos: 50% 35%; }
+body[data-page="admin"] .phead { --pos: 80% 70%; }
+@media (max-width: 699px) { .phead::before { background: linear-gradient(0deg, var(--ink) 0%, rgba(16, 19, 20, .55) 60%, rgba(16, 19, 20, .7) 100%), url(../img/hero-640.webp) var(--pos, 78% 42%) / cover no-repeat; } }
+
+/* group and team blocks are court panels: teal surface, white boundary line */
+.group, .tgroup { position: relative; background: var(--court); border: 0; }
+.group::before, .tgroup::before { content: ""; position: absolute; inset: 6px; border: 1px solid var(--court-line); pointer-events: none; }
+.tgroup { padding: 18px 20px 8px; }
+.group .plate, .tgroup .plate { background: var(--ink); }
+.group .stand__row, .group .mini__row, .tgroup .trow { border-color: rgba(238, 241, 234, .12); }
+.tgroup .trow__players { color: #cfe0dc; }
+.tgroup .trow__side { color: #a8c3bd; }
+
+/* the net: posts, mesh and an orange tape, strung across as it comes into view */
+.net { position: relative; height: 30px; margin: clamp(40px, 6vw, 64px) 0 clamp(10px, 2vw, 16px); }
+.net::before { content: ""; position: absolute; inset: 0;
+  background: linear-gradient(var(--line-mid), var(--line-mid)) left bottom / 3px 100% no-repeat, linear-gradient(var(--line-mid), var(--line-mid)) right bottom / 3px 100% no-repeat,
+    linear-gradient(var(--shuttle), var(--shuttle)) 0 4px / 100% 3px no-repeat,
+    repeating-linear-gradient(90deg, rgba(238, 241, 234, .16) 0 1px, transparent 1px 9px) 0 7px / 100% 18px no-repeat,
+    repeating-linear-gradient(0deg, rgba(238, 241, 234, .16) 0 1px, transparent 1px 6px) 0 7px / 100% 18px no-repeat;
+  transform-origin: left; transition: transform var(--d-5) var(--ease-io); }
+.net:not(.is-in)::before { transform: scaleX(0); }
+.session + .session { margin-top: 0; }
+.session + .session::before { content: ""; display: block; height: 30px; margin: clamp(30px, 5vw, 48px) 0 14px;
+  background: linear-gradient(var(--line-mid), var(--line-mid)) left bottom / 3px 100% no-repeat, linear-gradient(var(--line-mid), var(--line-mid)) right bottom / 3px 100% no-repeat,
+    linear-gradient(var(--shuttle), var(--shuttle)) 0 4px / 100% 3px no-repeat, repeating-linear-gradient(90deg, rgba(238, 241, 234, .16) 0 1px, transparent 1px 9px) 0 7px / 100% 18px no-repeat;
+  transform-origin: left; transition: transform var(--d-5) var(--ease-io); }
+.session:not(.is-in) + .session::before, .session + .session:not(.is-in)::before { transform: scaleX(0); }
+
+/* hero: the shuttle's flight path */
+.flightpath { position: absolute; inset: 8% 0 30% 0; width: 100%; height: 62%; z-index: 2; pointer-events: none; overflow: visible; }
+.flightpath path { fill: none; stroke: rgba(238, 241, 234, .38); stroke-width: 2; stroke-dasharray: 3 9; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.hero:not(.hero--still) .flightpath { clip-path: inset(0 100% 0 0); }
+.hero__bird { position: absolute; z-index: 2; left: 0; top: 0; width: 34px; height: 34px; margin: -17px 0 0 -17px; opacity: 0; pointer-events: none; }
+.hero__bird svg, .flight__bird svg { width: 100%; height: 100%; display: block; overflow: visible; }
+
+/* countdown as a scoreboard */
+.count__n { position: relative; padding: 6px 8px 5px; background: linear-gradient(180deg, #262c2e 0 49%, #1a1f21 51% 100%); box-shadow: inset 0 0 0 1px rgba(238, 241, 234, .08); min-width: 1.4em; text-align: center; }
+.count__n::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(0, 0, 0, .55); }
+.count__u--word .count__n { background: none; box-shadow: none; padding: 0; }
+.count__u--word .count__n::after { display: none; }
+@keyframes flipin { from { transform: perspective(300px) rotateX(-75deg); opacity: .2; } }
+.count__n.is-new { animation: flipin var(--d-3) var(--ease) both; transform-origin: 50% 0; }
+
+/* results strip: the label is the one solid orange block */
+.results__lab { background: var(--shuttle); color: var(--ink); border-right: 0; }
+
+/* scroll progress: a shuttle travels under the header as you read down the page */
+.flight { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; pointer-events: none; --p: 0; }
+.flight::before { content: ""; position: absolute; left: 0; top: 0; height: 2px; width: calc(var(--p) * 100%); background: var(--shuttle); }
+.flight__bird { position: absolute; top: -8px; width: 18px; height: 18px; left: calc(var(--p) * (100% - 18px)); transition: opacity var(--d-2); }
+.flight.is-idle .flight__bird { opacity: 0; }
+
+/* footer: the club's court, signed off with the name */
+.foot { position: relative; isolation: isolate; overflow: hidden; border-top: 0; margin-top: 56px; background: var(--lines) 50% 30% / max(1400px, 120%) auto no-repeat, radial-gradient(120% 100% at 50% 100%, #0d4a42 0%, var(--court-deep) 65%); }
+.foot__mark { margin: 0; padding: 30px var(--gut-r) 0 var(--gut-l); max-width: var(--wrap); margin-inline: auto; font: 900 clamp(76px, 19vw, 230px)/.82 var(--display); text-transform: uppercase; letter-spacing: 1px; color: transparent; -webkit-text-stroke: 1.5px rgba(238, 241, 234, .3); white-space: nowrap; overflow: hidden; }
+.foot__in { color: #a8c3bd; }
+.foot__links a { color: var(--line); }
+
+@media (prefers-reduced-motion: reduce) {
+  .net::before, .session + .session::before { transform: none !important; }
+  .hero:not(.hero--still) .flightpath { clip-path: none; }
+  .hero__bird { display: none; }
+  .count__n.is-new, .is-entering .phead::after { animation: none; }
+}
+
 /* hover feedback for mouse and trackpad only */
 @media (hover: hover) {
   a:hover { color: #fdba74; }

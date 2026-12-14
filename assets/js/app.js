@@ -1,5 +1,5 @@
-import { SEED } from './data.js?v=20261214085524';
-import { API_URL, REFRESH_SECONDS } from './config.js?v=20261214085524';
+import { SEED } from './data.js?v=20261214085927';
+import { API_URL, REFRESH_SECONDS } from './config.js?v=20261214085927';
 
 /* ================================================================ state */
 const EVENT_DATE = '2026-12-14';
@@ -171,7 +171,7 @@ function segButtons(cur, withAll, attr = 'seg') {
   const opts = withAll ? [['all', 'All'], ['M', 'Male'], ['W', 'Female']] : [['M', 'Male doubles'], ['W', 'Female doubles']];
   return `<div class="seg" role="group" aria-label="Segment"><span class="seg__thumb" aria-hidden="true"></span>${opts.map(([k, l]) => `<button type="button" data-${attr}="${k}" aria-pressed="${cur === k}">${l}</button>`).join('')}</div>`;
 }
-const head = (title, lede, tools = '') => `<div class="page__head"><div><h1 class="h1"><span>${title}</span></h1>${lede ? `<p class="lede">${lede}</p>` : ''}</div>${tools ? `<div class="tools">${tools}</div>` : ''}</div>`;
+const head = (title, lede, tools = '') => `<div class="page__head phead"><div><h1 class="h1"><span>${title}</span></h1>${lede ? `<p class="lede">${lede}</p>` : ''}</div>${tools ? `<div class="tools">${tools}</div>` : ''}</div>`;
 
 function row(m, i = 0) {
   const st = status(m);
@@ -204,6 +204,8 @@ function home() {
   return `
   <section class="hero ${state.introDone ? 'hero--still is-in' : ''}" id="hero">
     <div class="hero__par"><picture><source type="image/webp" srcset="assets/img/hero-640.webp 640w, assets/img/hero-1024.webp 1024w, assets/img/hero-1600.webp 1600w" sizes="100vw"><img class="hero__img" src="assets/img/hero.jpg" alt="" width="1600" height="992" fetchpriority="high" decoding="async"></picture></div>
+    <svg class="flightpath" viewBox="0 0 1000 400" preserveAspectRatio="none" aria-hidden="true"><path d="M-30,390 C 230,-60 610,-90 1030,215"/></svg>
+    <span class="hero__bird" aria-hidden="true"><svg viewBox="0 0 34 34" aria-hidden="true"><g fill="none" stroke="#eef1ea" stroke-width="1.6" stroke-linejoin="round"><path d="M22 12.5 6 6.5v21l16-6z" fill="rgba(238,241,234,.12)"/><path d="M22 13.6 6 11.5M22 17H6M22 20.4 6 22.5"/></g><circle cx="25.5" cy="17" r="5" fill="#fb923c"/></svg></span>
     <div class="wrap hero__in">
       <h1 class="hero__title"><span class="ln"><span>Hustlers</span></span><span class="ln"><span>badminton</span></span><span class="ln"><span>2026</span></span></h1>
       <p class="hero__meta">Monday 14 December at NSU Indoor Ground. Forty doubles teams on three courts, from the first serve at 10:00 AM to both finals at 7:50 PM.</p>
@@ -213,7 +215,7 @@ function home() {
   </section>
   <div data-part="results">${resultsPart()}</div>
   <div class="wrap page">
-    <section aria-labelledby="oc">
+    <section class="band band--court" aria-labelledby="oc">
       <div class="page__head"><h2 class="h2" id="oc">On court</h2><p class="note" data-part="courtnote">${courtNote()}</p></div>
       <div class="courts" data-part="courts">${courtsPart()}</div>
     </section>
@@ -222,7 +224,8 @@ function home() {
       <div class="list" data-part="next">${nextPart()}</div>
       <p class="more"><a href="#/fixtures">All 78 matches in order</a></p>
     </section>
-    <section class="section" aria-labelledby="dy">
+    <div class="net" aria-hidden="true"></div>
+    <section aria-labelledby="dy">
       <h2 class="h2" id="dy">The day at a glance</h2>
       <div data-part="ruler">${rulerPart()}</div>
       <p class="note">Report at least 30 minutes before your scheduled match.</p>
@@ -676,11 +679,12 @@ function refresh() {
 }
 const seen = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('is-in'); seen.unobserve(e.target); } }), { threshold: 0.35 });
 function watch() {
-  document.querySelectorAll('.court, .ruler, .group, .hero:not(.is-in)').forEach(el => { if (!el.classList.contains('is-in')) seen.observe(el); });
+  document.querySelectorAll('.court, .ruler, .group, .net, .session, .hero:not(.is-in)').forEach(el => { if (!el.classList.contains('is-in')) seen.observe(el); });
 }
 function afterRender(page, entering) {
   moveInk(); placeThumbs(); watch();
-  if (page === 'home') { tickCount(); state.introDone = true; }
+  if (page === 'home') { if (!state.introDone) heroFlight(); tickCount(); state.introDone = true; }
+  onScroll();
   if (page === 'bracket') requestAnimationFrame(() => drawWires(entering && !REDUCED));
   updateAdminBtn();
 }
@@ -715,8 +719,46 @@ function tickCount() {
     const live = MATCHES.filter(m => status(m) === 'live').length;
     html = `<span class="count__u count__u--word"><span class="count__n">${live ? `${live} live` : 'Play is on'}</span><span class="count__l">${live ? (live === 1 ? 'match on court now' : 'matches on court now') : 'until the finals at 7:50 PM'}</span></span>`;
   }
-  if (el.innerHTML !== html) el.innerHTML = html;
+  if (el.innerHTML === html) return;
+  const old = [...el.querySelectorAll('.count__n')].map(n => n.textContent);
+  el.innerHTML = html;
+  el.querySelectorAll('.count__n').forEach((n, i) => { if (old.length && old[i] !== n.textContent) n.classList.add('is-new'); });
 }
+
+/* the hero's one moment: a shuttle flies its arc toward the photograph, once per visit */
+function heroFlight() {
+  const hero = document.getElementById('hero'); if (!hero || REDUCED) return;
+  const svg = hero.querySelector('.flightpath'), path = svg?.querySelector('path'), bird = hero.querySelector('.hero__bird');
+  if (!path || !bird) return;
+  const L = path.getTotalLength(), t0 = performance.now() + 450, dur = 1700;
+  const ease = t => 1 - Math.pow(1 - t, 3);
+  const frame = now => {
+    if (!bird.isConnected) return;
+    const t = Math.min(1, Math.max(0, (now - t0) / dur)), e = ease(t);
+    const box = svg.getBoundingClientRect(), hb = hero.getBoundingClientRect();
+    const sx = box.width / 1000, sy = box.height / 400;
+    const p = path.getPointAtLength(e * L), q = path.getPointAtLength(Math.min(L, e * L + 2));
+    const ang = Math.atan2((q.y - p.y) * sy, (q.x - p.x) * sx) * 180 / Math.PI;
+    bird.style.transform = `translate(${box.left - hb.left + p.x * sx}px, ${box.top - hb.top + p.y * sy}px) rotate(${ang}deg)`;
+    bird.style.opacity = t <= 0 ? 0 : t < .85 ? 1 : (1 - t) / .15;
+    svg.style.clipPath = `inset(0 ${(100 - Math.min(100, (p.x / 10))).toFixed(1)}% 0 0)`;
+    if (t < 1) requestAnimationFrame(frame); else svg.style.clipPath = 'none';
+  };
+  requestAnimationFrame(frame);
+}
+
+/* scroll progress shuttle under the header */
+let scrollRaf = 0;
+function onScroll() {
+  cancelAnimationFrame(scrollRaf);
+  scrollRaf = requestAnimationFrame(() => {
+    const fl = document.querySelector('.flight'); if (!fl) return;
+    const max = document.documentElement.scrollHeight - innerHeight;
+    const p = max > 40 ? Math.min(1, Math.max(0, scrollY / max)) : 0;
+    fl.style.setProperty('--p', p.toFixed(4)); fl.classList.toggle('is-idle', p < .005);
+  });
+}
+window.addEventListener('scroll', onScroll, { passive: true });
 
 /* =============================================================== events */
 document.addEventListener('click', e => {
